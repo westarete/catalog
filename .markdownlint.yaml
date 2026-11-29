@@ -1,14 +1,32 @@
 # markdownlint-cli2 reads this from the repo root.
 # https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
-# Focus: valid, consistent Markdown structure (not prose style or line length).
+#
+# CI fails only on Markdown that is invalid, meaning it renders wrongly
+# or contains a link that cannot work. It never fails on style: Prettier
+# formats, and what it doesn't format is a matter of taste.
+#
+# Every rule is off unless it is listed below. Add a rule only if a
+# violation changes how the page renders or breaks a link.
 
-default: true
+default: false
 
-# Long lines and URL breaks — Prettier owns wrapping, not the linter.
-MD013: false
+# A link written backwards, (text)[url], renders as literal text.
+MD011: true
 
-# Allow inline HTML if we need it rarely.
-MD033: false
+# "#Heading" with no space after the hash is not a heading.
+MD018: true
 
-# Some files may start with a lead-in paragraph before the first heading.
-MD041: false
+# "** text **" with spaces inside the markers is not bold.
+MD037: true
+
+# "[text]()" is a link that goes nowhere.
+MD042: true
+
+# "[text](#anchor)" where the heading doesn't exist is a broken link.
+MD051: true
+
+# "[text][label]" where the label is never defined renders as literal text.
+MD052: true
+
+# A table row with the wrong number of cells renders wrongly.
+MD056: true

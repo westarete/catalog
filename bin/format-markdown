@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Format every Markdown file in the repo with Prettier, then check the
-# whole repo for structural errors with markdownlint. Formatting is
-# fixed in place; structural problems are reported (this exits non-zero
-# so they can't slip past).
+# whole repo for invalid Markdown with markdownlint. Formatting is fixed
+# in place; invalid Markdown is reported (this exits non-zero so it can't
+# slip past).
 #
-# With --check it rewrites nothing: Prettier only reports unformatted
-# files. CI runs exactly that, so a local run and CI can't disagree.
+# With --check it rewrites nothing and doesn't run Prettier at all: it
+# fails only on Markdown that is invalid, never on Markdown that is
+# merely untidy. CI runs exactly that, so a local run and CI can't
+# disagree about what is invalid.
 #
 # Both tools run through npx at the exact versions pinned in
 # .markdown-tool-versions, never whatever happens to be installed.
-# Prettier's patch releases wrap text differently, so two copies one
+# Prettier's patch releases format text differently, so two copies one
 # release apart keep rewriting each other's files. npx downloads a
 # pinned version once and caches it.
 #
@@ -17,10 +19,10 @@
 # clear final status line. It works from any directory in the repo.
 set -euo pipefail
 
-mode=--write
+format=true
 case "${1:-}" in
   "") ;;
-  --check) mode=--check ;;
+  --check) format=false ;;
   *)
     echo "usage: bin/format-markdown [--check]" >&2
     exit 2
@@ -42,19 +44,19 @@ source .markdown-tool-versions
 
 # Prettier prints one line per reformatted file at the default log level,
 # which floods scrollback and tempts callers to pipe through `tail`.
-# --log-level warn silences that, leaving only genuine warnings (and, in
-# --check mode, the list of unformatted files).
-if ! npx --yes "prettier@$PRETTIER_VERSION" "$mode" --log-level warn "**/*.md"; then
-  echo "Markdown FAILED — the files above aren't formatted. Run" >&2
-  echo "bin/format-markdown (without --check) and commit the result." >&2
-  exit 1
+# --log-level warn silences that, leaving only genuine warnings.
+if [ "$format" = true ]; then
+  if ! npx --yes "prettier@$PRETTIER_VERSION" --write --log-level warn "**/*.md"; then
+    echo "Markdown FAILED — Prettier could not format the files above." >&2
+    exit 1
+  fi
 fi
 
 # markdownlint-cli2 is quiet when clean and prints file:line:rule for each
 # violation when not. Capture its output so we can render a clear status
 # line either way rather than leaving the caller to infer success.
 if npx --yes "markdownlint-cli2@$MARKDOWNLINT_CLI2_VERSION" "**/*.md" 2>&1; then
-  echo "Markdown OK — formatted and structurally clean."
+  echo "Markdown OK — no invalid Markdown."
 else
   status=$?
   echo "Markdown FAILED — fix the markdownlint errors above, then rerun." >&2

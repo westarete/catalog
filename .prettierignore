@@ -1,3 +1,10 @@
+# Written by the catalog daemon, which rewrites it whenever a document
+# changes. Git ignores it through .catalog/.gitignore, but Prettier
+# doesn't read that file, so it needs its own line here. Keep this entry
+# even in a repo with no catalog yet — it's harmless when the file
+# doesn't exist.
+**/.catalog/catalog.md
+
 # Scratch files the Superpowers workflow writes while it builds. Git
 # ignores them, and they are not project documents.
 .superpowers/

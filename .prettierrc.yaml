@@ -1,11 +1,16 @@
 # Prettier reads this from the repo root.
 # https://prettier.io/docs/en/options.html
-# We use Prettier only for Markdown.
+# We use Prettier only for Markdown, and only to format. CI never runs
+# it (see bin/format-markdown --check), because untidy Markdown that
+# still renders correctly is not a reason to fail a build.
 
-# Reflow prose to printWidth (rather than preserving hand-wrapping).
-proseWrap: always
+# Put each paragraph on one line, however it was wrapped when written.
+# Wrapping is the reader's editor's job, and one line per paragraph makes
+# diffs show which paragraph changed.
+proseWrap: never
 
-# Target line length. 72 matches book/article reading widths and Git
-# commit body conventions, and fits comfortably in a narrow editor
-# pane next to an agent window. Other defensible values: 80, 100.
-printWidth: 72
+# Leave the contents of fenced code blocks exactly as written. By default
+# Prettier reformats code in blocks whose language it knows (JavaScript,
+# YAML, JSON, and so on), which rewrites examples that are meant to be
+# shown verbatim.
+embeddedLanguageFormatting: off

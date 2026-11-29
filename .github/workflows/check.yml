@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Prettier and markdownlint-cli2 through npx, at the versions pinned
-      # in .markdown-tool-versions. --check rewrites nothing.
+      # markdownlint-cli2 through npx, at the version pinned in
+      # .markdown-tool-versions. --check skips Prettier and rewrites nothing.
       - name: Check Markdown
         run: bin/format-markdown --check
