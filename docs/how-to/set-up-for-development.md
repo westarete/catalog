@@ -1,29 +1,25 @@
 # Set up for development
 
-This is for anyone working on `catalog` itself. You need Go, golangci-lint, and Node, which runs the pinned Markdown tools through `npx`. With Homebrew:
+This is for anyone working on `catalog` itself. You need [mise](https://mise.jdx.dev), which installs the versions of Go, golangci-lint, Gremlins, Node, and the Markdown tools that the repository pins. With Homebrew:
 
 ```sh
-brew install go golangci-lint node
+brew install mise
 ```
 
-Install Gremlins, the mutation testing tool, with:
+Then [activate mise in your shell](https://mise.jdx.dev/getting-started.html), so the commands below use the pinned versions.
 
-```sh
-go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-```
-
-Then `make mutate PKG=./some/package` runs it on one package.
-
-CI uses the Go and golangci-lint versions pinned in [.github/workflows/check.yml](../../.github/workflows/check.yml).
-
-Then clone the repository and check that it builds clean:
+Clone the repository, install its tools, and check that it builds clean:
 
 ```sh
 git clone https://github.com/westarete/catalog.git
 cd catalog
+mise trust
+mise install
 make test
 make markdown
 ```
+
+[mise.toml](../../mise.toml) pins every tool except Go, which comes from the `toolchain` line in [go.mod](../../go.mod). CI installs the same versions. `make mutate PKG=./some/package` runs Gremlins, the mutation testing tool, on one package.
 
 ## Install the daemon from source
 

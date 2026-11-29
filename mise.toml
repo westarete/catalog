@@ -1,0 +1,24 @@
+# The tools and versions this repo builds, tests, and formats with.
+# `mise install` installs them; CI installs the same ones with
+# jdx/mise-action. Commands stay in the Makefile.
+
+[settings]
+# Read Go's version from the toolchain line in go.mod, so it is pinned
+# in one place.
+idiomatic_version_file_enable_tools = ["go"]
+
+[tools]
+# golangci-lint trails new Go releases, so move Go to a release this
+# version supports, and bump the two together.
+golangci-lint = "2.12.2"
+# Gremlins, the mutation testing tool: make mutate PKG=./some/package
+"go:github.com/go-gremlins/gremlins/cmd/gremlins" = "0.6.0"
+
+# The Markdown tools. Node only runs them, so any current release does.
+# Prettier is pinned exactly: its patch releases wrap text differently,
+# so two copies one release apart keep rewriting each other's files. To
+# move to a new release, change the number, run make markdown, and commit
+# the result as its own change.
+node = "24"
+"npm:prettier" = "3.9.9"
+"npm:markdownlint-cli2" = "0.23.3"

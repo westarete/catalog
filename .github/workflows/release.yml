@@ -27,11 +27,11 @@ jobs:
           # GoReleaser needs full history to generate the changelog.
           fetch-depth: 0
 
-      - uses: actions/setup-go@v6
+      # Installs only Go, at the version go.mod's toolchain line pins
+      # through mise.toml; the release needs none of the other tools.
+      - uses: jdx/mise-action@v5
         with:
-          # Keep in sync with check.yml's go-version — see the comment
-          # there for why this is pinned instead of "stable".
-          go-version: "1.26"
+          install_args: go
 
       - uses: goreleaser/goreleaser-action@v7
         with:

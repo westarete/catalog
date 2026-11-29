@@ -19,23 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          # Pinned, not "stable": golangci-lint trails new Go releases,
-          # so this needs to stay a version golangci-lint supports —
-          # bump deliberately, not automatically.
-          go-version: "1.26"
-      - name: Install golangci-lint
-        run: curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.12.2
+      # Installs the Go and golangci-lint versions pinned in mise.toml.
+      - uses: jdx/mise-action@v5
       - name: Test
         run: make test
 
-  # Markdown formatting and structure. ubuntu-latest ships with Node/npm.
+  # Markdown formatting and structure.
   markdown:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # markdownlint-cli2 through npx, at the version pinned in
-      # .markdown-tool-versions. --check skips Prettier and rewrites nothing.
+      # Installs the markdownlint-cli2 version pinned in mise.toml.
+      - uses: jdx/mise-action@v5
+      # markdown-check skips Prettier and rewrites nothing.
       - name: Check Markdown
-        run: bin/format-markdown --check
+        run: make markdown-check

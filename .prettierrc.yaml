@@ -1,7 +1,7 @@
 # Prettier reads this from the repo root.
 # https://prettier.io/docs/en/options.html
 # We use Prettier only for Markdown, and only to format. CI never runs
-# it (see bin/format-markdown --check), because untidy Markdown that
+# it (see make markdown-check), because untidy Markdown that
 # still renders correctly is not a reason to fail a build.
 
 # Put each paragraph on one line, however it was wrapped when written.

@@ -1,10 +1,16 @@
-.PHONY: markdown build test lint mutate
+.PHONY: markdown markdown-check build test lint mutate
 
-# Format and lint all Markdown in one pass. Always runs on the whole repo.
-# The script runs Prettier and markdownlint-cli2 through npx at the versions
-# pinned in .markdown-tool-versions, the same ones CI uses.
+# Format all Markdown with Prettier, then check it with markdownlint-cli2.
+# Always runs on the whole repo, with the versions pinned in mise.toml.
 markdown:
-	bin/format-markdown
+	prettier --write --log-level warn "**/*.md"
+	markdownlint-cli2 "**/*.md"
+
+# What CI runs: check for invalid Markdown without rewriting anything. It
+# skips Prettier, because untidy Markdown that still renders correctly is
+# not a reason to fail a build.
+markdown-check:
+	markdownlint-cli2 "**/*.md"
 
 build:
 	go build ./...
@@ -20,4 +26,4 @@ lint:
 # a package name can't run a command.
 mutate:
 	$(if $(PKG),,$(error PKG is required, e.g. make mutate PKG=./internal/planner))
-	$(shell go env GOPATH)/bin/gremlins unleash --timeout-coefficient 50 '$(subst ','\'',$(PKG))'
+	gremlins unleash --timeout-coefficient 50 '$(subst ','\'',$(PKG))'
