@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -30,7 +29,7 @@ type Global struct {
 	Key   string
 	Model string
 	// Include and Exclude hold only the patterns global.toml lists, not the
-	// built-in ones. Lists combines them.
+	// built-in ones. Resolve combines them.
 	Include []string
 	Exclude []string
 	Watch   []Folder
@@ -43,7 +42,7 @@ type Catalog struct {
 }
 
 // BuiltinInclude and BuiltinExclude are the patterns every catalog starts
-// with. Treat them as read-only; Lists copies them.
+// with. Treat them as read-only; Resolve copies them.
 var (
 	BuiltinInclude = []string{"**/*.csv", "**/*.md", "**/*.pdf", "**/*.txt"}
 	BuiltinExclude = []string{"**/CLAUDE.md", "**/AGENTS.md"}
@@ -198,17 +197,6 @@ func ParseCatalog(data []byte) (Catalog, error) {
 		return Catalog{}, err
 	}
 	return c, nil
-}
-
-// Lists returns the include and exclude patterns for a catalog: the built-in
-// patterns, then those in global.toml, then those in the catalog's
-// config.toml. Each result is a new slice. A file is read if it matches an
-// include pattern and no exclude pattern, so a catalog can add to what a
-// person excluded in global.toml but never undo it.
-func Lists(g Global, c Catalog) (include, exclude []string) {
-	include = slices.Concat(BuiltinInclude, g.Include, c.Include)
-	exclude = slices.Concat(BuiltinExclude, g.Exclude, c.Exclude)
-	return include, exclude
 }
 
 // expandHome replaces a leading ~/ in path, or a path that is only ~, with

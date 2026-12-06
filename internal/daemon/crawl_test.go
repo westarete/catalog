@@ -192,8 +192,8 @@ func TestCrawlForgetsVanishedCatalog(t *testing.T) {
 }
 
 func TestBuiltinsNoLongerExcludeREADME(t *testing.T) {
-	include, exclude := settings.Lists(settings.Global{}, settings.Catalog{})
-	got, err := trees.Members(fstest.MapFS{"README.md": {}, "CLAUDE.md": {}, "sub/AGENTS.md": {}}, trees.Patterns(include), trees.Patterns(exclude), nil)
+	r := settings.Resolve(settings.Global{}, "/c", settings.Catalog{})
+	got, err := trees.Members(fstest.MapFS{"README.md": {}, "CLAUDE.md": {}, "sub/AGENTS.md": {}}, r.Include, r.Exclude, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,13 +213,52 @@ func TestCatalogIncludeCannotUndoGlobalExclude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	include, exclude := settings.Lists(g, c)
-	got, err := trees.Members(fstest.MapFS{"secrets.txt": {}, "notes.txt": {}}, trees.Patterns(include), trees.Patterns(exclude), nil)
+	r := settings.Resolve(g, "/c", c)
+	got, err := trees.Members(fstest.MapFS{"secrets.txt": {}, "notes.txt": {}}, r.Include, r.Exclude, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"notes.txt"}; !slices.Equal(got, want) {
 		t.Errorf("Members = %v, want %v", got, want)
+	}
+}
+
+// A watched folder's pattern matches from that folder, so a pattern without
+// a leading **/ still reaches into a catalog below it.
+func TestCrawlFolderExcludeMatchesFromWatchedFolder(t *testing.T) {
+	root := t.TempDir()
+	cat := filepath.Join(root, "notes", "journal")
+	makeCatalog(t, cat)
+	writeFile(t, cat, "private/a.md", body("a"))
+	writeFile(t, cat, "b.md", body("b"))
+	d, _ := newDaemon(t)
+	d.Global.Watch = []settings.Folder{{Path: filepath.Join(root, "notes"), Exclude: []string{"journal/private/**"}}}
+
+	once(t, d, start)
+
+	text := catalogText(t, cat)
+	entry(t, text, "b.md")
+	if strings.Contains(text, "private/a.md") {
+		t.Errorf("catalog lists a file the watched folder excludes:\n%s", text)
+	}
+}
+
+func TestCrawlCatalogIncludeCantUndoFolderExclude(t *testing.T) {
+	root := t.TempDir()
+	cat := filepath.Join(root, "notes")
+	makeCatalog(t, cat)
+	writeFile(t, cat, ".catalog/config.toml", `include = ["secret.md"]`)
+	writeFile(t, cat, "secret.md", body("s"))
+	writeFile(t, cat, "b.md", body("b"))
+	d, _ := newDaemon(t)
+	d.Global.Watch = []settings.Folder{{Path: root, Exclude: []string{"**/secret.md"}}}
+
+	once(t, d, start)
+
+	text := catalogText(t, cat)
+	entry(t, text, "b.md")
+	if strings.Contains(text, "secret.md") {
+		t.Errorf("catalog lists a file the watched folder excludes:\n%s", text)
 	}
 }
 

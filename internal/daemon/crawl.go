@@ -68,13 +68,13 @@ func (d *Daemon) crawlFolder(now time.Time, folder string) error {
 // crawlCatalog records the files of the catalog in dir and publishes it. If
 // the catalog's files can't be listed, it keeps the catalog as last published.
 func (d *Daemon) crawlCatalog(now time.Time, dir string, nested []string) error {
-	g, ok, configErr := d.catalogGlobs(now, dir)
+	r, ok, configErr := d.catalogSettings(now, dir)
 	if !ok {
 		return configErr
 	}
 	files := d.FS(dir)
 	// The folder walk already journaled any directory the walk can't read.
-	members, err := trees.Members(&tolerantFS{FS: files}, trees.Patterns(g.include), trees.Patterns(g.exclude), nested)
+	members, err := trees.Members(&tolerantFS{FS: files}, r.Include, r.Exclude, nested)
 	if err != nil {
 		return errors.Join(configErr, d.report(failureEvent(now, dir, "", err.Error())))
 	}
@@ -95,13 +95,13 @@ func (d *Daemon) crawlCatalog(now time.Time, dir string, nested []string) error 
 	return errors.Join(configErr, unreadableErr, tooLargeErr, d.publishCatalog(now, dir))
 }
 
-// catalogGlobs returns the globs for the catalog in dir, combining
-// global.toml's current lists with the catalog's config.toml. If config.toml
-// can't be read or parsed, it journals the error and uses the last config
-// that loaded, if any; ok is false when there is none. It keeps the
-// catalog's own settings, not the combined lists, so a change to global.toml
-// still applies while the catalog's config is broken.
-func (d *Daemon) catalogGlobs(now time.Time, dir string) (g globs, ok bool, err error) {
+// catalogSettings returns the settings for the catalog in dir, combining
+// global.toml's current settings with the catalog's config.toml. If
+// config.toml can't be read or parsed, it journals the error and uses the
+// last config that loaded, if any; ok is false when there is none. It keeps
+// the catalog's own settings, not the combined result, so a change to
+// global.toml still applies while the catalog's config is broken.
+func (d *Daemon) catalogSettings(now time.Time, dir string) (r settings.Resolved, ok bool, err error) {
 	data, err := fs.ReadFile(d.FS(dir), catalogConfig)
 	if errors.Is(err, fs.ErrNotExist) {
 		data, err = nil, nil
@@ -113,13 +113,12 @@ func (d *Daemon) catalogGlobs(now time.Time, dir string) (g globs, ok bool, err 
 	if err != nil {
 		last, found := d.lastGood[dir]
 		if found {
-			g.include, g.exclude = settings.Lists(d.Global, last)
+			r = settings.Resolve(d.Global, dir, last)
 		}
-		return g, found, d.report(journal.Event{Time: now, Kind: journal.KindConfigError, Dir: dir, Error: err.Error()})
+		return r, found, d.report(journal.Event{Time: now, Kind: journal.KindConfigError, Dir: dir, Error: err.Error()})
 	}
 	d.lastGood[dir] = c
-	g.include, g.exclude = settings.Lists(d.Global, c)
-	return g, true, nil
+	return settings.Resolve(d.Global, dir, c), true, nil
 }
 
 // reportUnreadable journals each member that Scan left out because it

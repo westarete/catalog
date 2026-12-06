@@ -26,3 +26,24 @@ type Catalog struct {
 	Include []string
 	Exclude []string
 }
+
+// Pattern is a glob that matches a file by its path from the folder the
+// pattern belongs to, which may be above the catalog.
+type Pattern struct {
+	// Glob is matched against the file's path from the folder the pattern
+	// belongs to.
+	Glob string
+	// Prefix is the slash path from that folder to the catalog's folder, or ""
+	// when they are the same folder.
+	Prefix string
+}
+
+// Patterns returns each glob as a Pattern that matches from the catalog's own
+// folder.
+func Patterns(globs []string) []Pattern {
+	patterns := make([]Pattern, len(globs))
+	for i, glob := range globs {
+		patterns[i] = Pattern{Glob: glob}
+	}
+	return patterns
+}

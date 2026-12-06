@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 	"testing/fstest"
+
+	"westarete.com/catalog/internal/model"
 )
 
 func TestMatch(t *testing.T) {
@@ -191,7 +193,7 @@ func TestFindCatalogsIgnoresCatalogFile(t *testing.T) {
 
 func TestMembersExcludesNested(t *testing.T) {
 	catalog := fstest.MapFS{"a/doc.md": {}, "a/b/doc.md": {}}
-	got, err := Members(catalog, Patterns([]string{"**/*.md"}), nil, []string{"a/b"})
+	got, err := Members(catalog, model.Patterns([]string{"**/*.md"}), nil, []string{"a/b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +210,7 @@ func TestMembersSkipsCatalogAndGit(t *testing.T) {
 		"README.md":           {},
 		"notes.md":            {},
 	}
-	got, err := Members(catalog, Patterns([]string{"**/*.md"}), Patterns([]string{"README.md"}), nil)
+	got, err := Members(catalog, model.Patterns([]string{"**/*.md"}), model.Patterns([]string{"README.md"}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +222,7 @@ func TestMembersSkipsCatalogAndGit(t *testing.T) {
 
 func TestMembersWorktreeFolders(t *testing.T) {
 	catalog := fstest.MapFS{".claude/worktrees/w/doc.md": {}}
-	got, err := Members(catalog, Patterns([]string{"**/*.md"}), nil, nil)
+	got, err := Members(catalog, model.Patterns([]string{"**/*.md"}), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +240,7 @@ func TestMembersFiltersAndSorts(t *testing.T) {
 		"a/ignored.md": {},
 		"ab/keep.md":   {},
 	}
-	got, err := Members(catalog, Patterns([]string{"**/*.md"}), Patterns([]string{"a/**"}), []string{"a"})
+	got, err := Members(catalog, model.Patterns([]string{"**/*.md"}), model.Patterns([]string{"a/**"}), []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +252,7 @@ func TestMembersFiltersAndSorts(t *testing.T) {
 
 func TestMembersIgnoreWithoutNested(t *testing.T) {
 	catalog := fstest.MapFS{"a/x.md": {}, "b.md": {}}
-	got, err := Members(catalog, Patterns([]string{"**/*.md"}), Patterns([]string{"a/**"}), nil)
+	got, err := Members(catalog, model.Patterns([]string{"**/*.md"}), model.Patterns([]string{"a/**"}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,22 +263,22 @@ func TestMembersIgnoreWithoutNested(t *testing.T) {
 }
 
 func TestPatternMatchesFromItsFolder(t *testing.T) {
-	prefixed := Pattern{Glob: "journal/private/**", Prefix: "journal"}
-	if !prefixed.Matches("private/a.md") {
+	prefixed := model.Pattern{Glob: "journal/private/**", Prefix: "journal"}
+	if !Matches(prefixed, "private/a.md") {
 		t.Error("prefixed pattern should match private/a.md")
 	}
-	if prefixed.Matches("a.md") {
+	if Matches(prefixed, "a.md") {
 		t.Error("prefixed pattern should not match a.md")
 	}
-	if !(Pattern{Glob: "private/**"}).Matches("private/a.md") {
+	if !Matches(model.Pattern{Glob: "private/**"}, "private/a.md") {
 		t.Error("unprefixed pattern should match private/a.md")
 	}
 }
 
 func TestMembersWithPrefixedExclude(t *testing.T) {
 	catalog := fstest.MapFS{"private/a.md": {}, "b.md": {}}
-	exclude := []Pattern{{Glob: "journal/private/**", Prefix: "journal"}}
-	got, err := Members(catalog, Patterns([]string{"**/*.md"}), exclude, nil)
+	exclude := []model.Pattern{{Glob: "journal/private/**", Prefix: "journal"}}
+	got, err := Members(catalog, model.Patterns([]string{"**/*.md"}), exclude, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

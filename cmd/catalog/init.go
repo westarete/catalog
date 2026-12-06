@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 
 	"westarete.com/catalog/internal/install"
 	"westarete.com/catalog/internal/settings"
@@ -54,19 +53,9 @@ func watchLine(globalPath, folder string) string {
 		return ""
 	}
 	for _, watched := range g.Watch {
-		if isWithin(folder, watched.Path) {
+		if settings.IsWithin(folder, watched.Path) {
 			return "The daemon watches this folder.\n"
 		}
 	}
 	return fmt.Sprintf("No folder the daemon watches contains this one. Add it, or a folder above it, to watch in %s.\n", globalPath)
-}
-
-// isWithin reports whether folder is root or inside it, comparing the
-// cleaned paths by component rather than by string prefix.
-func isWithin(folder, root string) bool {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(folder))
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

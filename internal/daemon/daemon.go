@@ -56,7 +56,7 @@ type Daemon struct {
 	// catalogs Work summarizes files in.
 	crawled []string
 	// lastGood holds each catalog's own settings from the last config.toml
-	// that parsed. The globs are rebuilt from it with the current global.toml.
+	// that parsed. The settings are worked out again from it with the current global.toml.
 	lastGood map[string]settings.Catalog
 	// changed holds the files that changed after the last crawl recorded
 	// them; Work leaves them for the next crawl.
@@ -82,8 +82,6 @@ type Daemon struct {
 	// snapshot is the status Run published last, for Snapshot.
 	snapshot atomic.Pointer[control.Snapshot]
 }
-
-type globs struct{ include, exclude []string }
 
 type fileKey struct{ dir, rel string }
 

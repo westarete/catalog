@@ -164,53 +164,12 @@ func TestParseCatalogErrorQuotesNothing(t *testing.T) {
 	}
 }
 
-func TestListsAddUp(t *testing.T) {
-	g, err := ParseGlobal([]byte(`
-include = ["**/*.html"]
-exclude = ["drafts/**"]
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := Catalog{Include: []string{"notes/**"}, Exclude: []string{"notes.md"}}
-	include, exclude := Lists(g, c)
-	wantInclude := append(slices.Clone(BuiltinInclude), "**/*.html", "notes/**")
-	wantExclude := append(slices.Clone(BuiltinExclude), "drafts/**", "notes.md")
-	if !slices.Equal(include, wantInclude) {
-		t.Errorf("include = %v, want %v", include, wantInclude)
-	}
-	if !slices.Equal(exclude, wantExclude) {
-		t.Errorf("exclude = %v, want %v", exclude, wantExclude)
-	}
-}
-
 func TestBuiltinLists(t *testing.T) {
 	if want := []string{"**/*.csv", "**/*.md", "**/*.pdf", "**/*.txt"}; !slices.Equal(BuiltinInclude, want) {
 		t.Errorf("BuiltinInclude = %v", BuiltinInclude)
 	}
 	if want := []string{"**/CLAUDE.md", "**/AGENTS.md"}; !slices.Equal(BuiltinExclude, want) {
 		t.Errorf("BuiltinExclude = %v", BuiltinExclude)
-	}
-}
-
-func TestListsDoesNotAliasInputs(t *testing.T) {
-	// Extra capacity would let append write into the caller's slices.
-	g := Global{Include: make([]string, 1, 8), Exclude: make([]string, 1, 8)}
-	c := Catalog{Include: make([]string, 1, 8), Exclude: make([]string, 1, 8)}
-	builtinInclude := slices.Clone(BuiltinInclude)
-	builtinExclude := slices.Clone(BuiltinExclude)
-	include, exclude := Lists(g, c)
-	for i := range include {
-		include[i] = "changed"
-	}
-	for i := range exclude {
-		exclude[i] = "changed"
-	}
-	if g.Include[0] != "" || g.Exclude[0] != "" || c.Include[0] != "" || c.Exclude[0] != "" {
-		t.Errorf("Lists shares memory with its inputs: %+v %+v", g, c)
-	}
-	if !slices.Equal(BuiltinInclude, builtinInclude) || !slices.Equal(BuiltinExclude, builtinExclude) {
-		t.Errorf("Lists shares memory with the built-in lists: %v %v", BuiltinInclude, BuiltinExclude)
 	}
 }
 
