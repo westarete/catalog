@@ -375,7 +375,7 @@ func TestAskSettingsAsksOnlyForMissingFiles(t *testing.T) {
 }
 
 // An existing keys.toml is never changed and no key is asked for. If it
-// lacks the key global.toml asks for, setup says how to add it, without
+// lacks a key global.toml asks for, setup says how to add it, without
 // naming a key other than default.
 func TestAskSettingsSaysHowToAddMissingKey(t *testing.T) {
 	const already = "Your API keys are already in %s. To change them, edit that file.\n"
@@ -383,7 +383,7 @@ func TestAskSettingsSaysHowToAddMissingKey(t *testing.T) {
 		KeyFound:          already,
 		KeyUnknown:        already,
 		DefaultKeyMissing: "To add your API key, set default in %s.\n",
-		NamedKeyMissing:   "To add your API key, add it to %s under the name global.toml asks for.\n",
+		NamedKeyMissing:   "To add your API key, add it to %s under the name global.toml or a watched folder asks for.\n",
 	} {
 		home := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(home, "state"), 0o700); err != nil {

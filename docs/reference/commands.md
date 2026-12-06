@@ -139,7 +139,7 @@ Your settings are in /Users/alex/Library/Application Support/com.westarete.catal
 - If `global.toml` exists, setup doesn't ask for folders, changes nothing in it, and prints `Your settings are already in <path>. To change them, edit that file.`
 - If `keys.toml` exists, setup doesn't ask for a key and changes nothing in it. It prints one of these, checking for every key in use, as [Configuration](configuration.md#keystoml) defines it. When `global.toml` lists no folders, it checks for the key the top level names, and for `default` if `global.toml` sets no `key` or doesn't load:
   - `To add your API key, set default in <path>.` when the file lacks a key it checks for, and the first it lacks, in order by name, is `default`.
-  - `To add your API key, add it to <path> under the name global.toml asks for.` when the first key the file lacks has another name.
+  - `To add your API key, add it to <path> under the name global.toml or a watched folder asks for.` when the first key the file lacks has another name.
   - `Your API keys are already in <path>. To change them, edit that file.` otherwise, including when the file can't be read; `catalog status` then says why.
 - Setup prints what it found about existing files before it asks anything.
 - If the person presses Ctrl-C at a prompt, setup stops with exit code 1 and `catalog: setup interrupted` on standard error, before it writes `keys.toml`, `global.toml`, or the property list, or loads the agent.

@@ -762,14 +762,14 @@ func TestSetupWithExistingSettings(t *testing.T) {
 	}
 }
 
-// Setup never asks for a key when keys.toml exists. If the file lacks the
-// key global.toml asks for, or default when global.toml is missing or
-// doesn't load, setup says how to add it, and never prints the name
-// global.toml gives.
+// Setup never asks for a key when keys.toml exists. If the file lacks a
+// key global.toml asks for, at its top level or for a watched folder, or
+// default when global.toml is missing or doesn't load, setup says how to add
+// it, and never prints the name global.toml gives.
 func TestSetupSaysHowToAddMissingKey(t *testing.T) {
 	const (
 		addDefault = "To add your API key, set default in %s.\n"
-		addNamed   = "To add your API key, add it to %s under the name global.toml asks for.\n"
+		addNamed   = "To add your API key, add it to %s under the name global.toml or a watched folder asks for.\n"
 		already    = "Your API keys are already in %s. To change them, edit that file.\n"
 	)
 	for name, c := range map[string]struct {
@@ -777,11 +777,12 @@ func TestSetupSaysHowToAddMissingKey(t *testing.T) {
 		writeGlobal        bool
 		keysMode           os.FileMode
 	}{
-		"no default key":             {`model = "x"`, `other = "sk-secret"`, addDefault, true, 0o600},
-		"no global.toml":             {"", `other = "sk-secret"`, addDefault, false, 0o600},
-		"global.toml doesn't load":   {"model = [[[", `other = "sk-secret"`, addDefault, true, 0o600},
-		"no key under the named one": {`key = "sk-pasted"`, `default = "sk-secret"`, addNamed, true, 0o600},
-		"keys.toml can't be read":    {`model = "x"`, `other = "sk-secret"`, already, true, 0o604},
+		"no default key":                {`model = "x"`, `other = "sk-secret"`, addDefault, true, 0o600},
+		"no global.toml":                {"", `other = "sk-secret"`, addDefault, false, 0o600},
+		"global.toml doesn't load":      {"model = [[[", `other = "sk-secret"`, addDefault, true, 0o600},
+		"no key under the named one":    {`key = "sk-pasted"`, `default = "sk-secret"`, addNamed, true, 0o600},
+		"no key a watched folder names": {`watch = { "/w" = { key = "sk-folder-pasted" } }`, `default = "sk-secret"`, addNamed, true, 0o600},
+		"keys.toml can't be read":       {`model = "x"`, `other = "sk-secret"`, already, true, 0o604},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := stateDir(t)
