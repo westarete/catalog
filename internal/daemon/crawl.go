@@ -33,18 +33,20 @@ func (d *Daemon) Crawl(now time.Time) error {
 	d.startCrawl()
 	defer d.endCrawl()
 	errs := []error{d.reloadGlobal(now)}
+	seen := map[string]bool{}
 	for _, folder := range d.Global.Watch {
 		if folder.Path == "" {
 			continue
 		}
-		errs = append(errs, d.crawlFolder(now, folder.Path))
+		errs = append(errs, d.crawlFolder(now, folder.Path, seen))
 	}
 	return errors.Join(errs...)
 }
 
-// crawlFolder crawls the catalogs in folder. A relative folder is a config
-// error: under launchd it would resolve against /, which no one means.
-func (d *Daemon) crawlFolder(now time.Time, folder string) error {
+// crawlFolder crawls the catalogs in folder, except those in seen, which an
+// earlier watched folder already crawled this crawl. A relative folder is a
+// config error: under launchd it would resolve against /, which no one means.
+func (d *Daemon) crawlFolder(now time.Time, folder string, seen map[string]bool) error {
 	if !filepath.IsAbs(folder) {
 		return d.report(journal.Event{Time: now, Kind: journal.KindConfigError, Dir: folder, Error: errRelativeWatch.Error()})
 	}
@@ -60,6 +62,10 @@ func (d *Daemon) crawlFolder(now time.Time, folder string) error {
 	}
 	for _, c := range found.Catalogs {
 		dir := filepath.Join(abs, filepath.FromSlash(c))
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
 		errs = append(errs, d.crawlCatalog(now, dir, nestedUnder(c, found.Boundaries)))
 	}
 	return errors.Join(errs...)
@@ -72,6 +78,7 @@ func (d *Daemon) crawlCatalog(now time.Time, dir string, nested []string) error 
 	if !ok {
 		return configErr
 	}
+	d.catalogs[dir] = r
 	files := d.FS(dir)
 	// The folder walk already journaled any directory the walk can't read.
 	members, err := trees.Members(&tolerantFS{FS: files}, r.Include, r.Exclude, nested)

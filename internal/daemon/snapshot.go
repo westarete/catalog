@@ -77,7 +77,7 @@ func (d *Daemon) catalogStatus(dir string) (control.CatalogStatus, []control.Fai
 	c := control.CatalogStatus{Dir: dir, Files: len(files)}
 	var failing []control.FailingFile
 	for rel, f := range files {
-		summarized, toUpdate, err := d.summaryState(f.Hash)
+		summarized, toUpdate, err := d.summaryState(dir, f.Hash)
 		if err != nil {
 			return c, nil, err
 		}
@@ -99,12 +99,12 @@ func (d *Daemon) catalogStatus(dir string) (control.CatalogStatus, []control.Fai
 	return c, failing, nil
 }
 
-// summaryState reports whether content h has a summary for catalog.md to
+// summaryState reports whether content h in the catalog in dir has a summary for catalog.md to
 // show, and whether the daemon will update it: it does when the summary is
 // partial or under an older recipe. Only a file without a current summary
 // costs a second Store query.
-func (d *Daemon) summaryState(h model.Hash) (summarized, toUpdate bool, err error) {
-	_, current, err := d.Store.Summary(h, d.recipe())
+func (d *Daemon) summaryState(dir string, h model.Hash) (summarized, toUpdate bool, err error) {
+	_, current, err := d.Store.Summary(h, d.recipeFor(dir))
 	if err != nil || current {
 		return current, false, err
 	}

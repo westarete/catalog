@@ -1,11 +1,15 @@
 package daemon
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"westarete.com/catalog/internal/control"
 	"westarete.com/catalog/internal/journal"
+	"westarete.com/catalog/internal/profiler"
 )
 
 // requestedNames lists the documents the provider was asked to summarize, in
@@ -150,5 +154,42 @@ func TestFilesThatCantBeSummarizedDontCauseAnUpdate(t *testing.T) {
 	assertNames(t, requestedNames(p), "bad", "a")
 	if e := eventsOfKind(t, d, journal.KindSummary); len(e) != 1 || isPartial(e[0]) {
 		t.Errorf("summary events = %+v; want one, not partial", e)
+	}
+}
+
+// A watched folder's own model changes the recipe for the catalogs in it and
+// no others.
+func TestModelChangeInOneFolderUpdatesOnlyItsCatalogs(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	makeCatalog(t, a)
+	makeCatalog(t, b)
+	writeFile(t, a, "x.md", body("x"))
+	writeFile(t, b, "y.md", body("y"))
+	d, p := newDaemon(t, a, b)
+	once(t, d, start)
+	assertNames(t, requestedNames(p), "x", "y")
+
+	d.Global.Watch[1].Model = "other-model"
+	crawl(t, d, start.Add(time.Hour))
+	if err := d.publishStatus(); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []control.CatalogStatus{
+		{Dir: a, Files: 1, Summarized: 1},
+		{Dir: b, Files: 1, Summarized: 1, ToUpdate: 1},
+	}
+	if got := d.Snapshot().Catalogs; !slices.Equal(got, want) {
+		t.Errorf("catalogs = %+v, want %+v", got, want)
+	}
+
+	work(t, d, start.Add(time.Hour), true)
+	work(t, d, start.Add(time.Hour), true)
+
+	assertNames(t, requestedNames(p), "x", "y", "y")
+	events := eventsOfKind(t, d, journal.KindSummary)
+	if got, want := events[len(events)-1].Recipe, string(profiler.Recipe("other-model")); got != want {
+		t.Errorf("recipe = %q, want %q", got, want)
 	}
 }

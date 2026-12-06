@@ -34,7 +34,7 @@ func (d *Daemon) entries(dir string) ([]render.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	summaries, err := d.summaries(files)
+	summaries, err := d.summaries(dir, files)
 	if err != nil {
 		return nil, err
 	}
@@ -96,11 +96,11 @@ func neighbors(summaries map[string]string) []profiler.Neighbor {
 	return out
 }
 
-// summaries returns the summary of each file that has one, keyed by path.
-func (d *Daemon) summaries(files map[string]model.FileState) (map[string]string, error) {
+// summaries returns the summary of each file in the catalog in dir that has one, keyed by path.
+func (d *Daemon) summaries(dir string, files map[string]model.FileState) (map[string]string, error) {
 	out := make(map[string]string, len(files))
 	for rel, f := range files {
-		text, ok, err := d.summary(f.Hash)
+		text, ok, err := d.summary(dir, f.Hash)
 		if err != nil {
 			return nil, err
 		}
@@ -111,10 +111,10 @@ func (d *Daemon) summaries(files map[string]model.FileState) (map[string]string,
 	return out, nil
 }
 
-// summary returns the summary for content h under the current recipe, or
+// summary returns the summary for content h in the catalog in dir under its current recipe, or
 // under an older one if that's all there is.
-func (d *Daemon) summary(h model.Hash) (string, bool, error) {
-	text, ok, err := d.Store.Summary(h, d.recipe())
+func (d *Daemon) summary(dir string, h model.Hash) (string, bool, error) {
+	text, ok, err := d.Store.Summary(h, d.recipeFor(dir))
 	if err != nil || ok {
 		return text, ok, err
 	}

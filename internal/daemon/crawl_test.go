@@ -364,3 +364,26 @@ func TestFailedJournalWriteIsRetried(t *testing.T) {
 		t.Errorf("config errors journaled = %d, want 1", n)
 	}
 }
+
+// Two watched folders, one inside the other, both find the catalog below the
+// inner one. The crawl records it once.
+func TestCrawlNestedWatchedFoldersCrawlCatalogOnce(t *testing.T) {
+	root := t.TempDir()
+	cat := filepath.Join(root, "inner", "c")
+	makeCatalog(t, cat)
+	writeFile(t, cat, "a.md", body("a"))
+	d, _ := newDaemon(t, root, filepath.Join(root, "inner"))
+
+	crawl(t, d, start)
+
+	if want := []string{cat}; !slices.Equal(d.crawled, want) {
+		t.Errorf("crawled = %v, want %v", d.crawled, want)
+	}
+	files, err := d.Store.Files(cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Errorf("Store has %d files for the catalog, want 1", len(files))
+	}
+}

@@ -571,3 +571,30 @@ func TestKeysWorldAccessibleWhileGlobalFails(t *testing.T) {
 		t.Errorf("config errors = %q, want one for global.toml and one about keys.toml's world access", s.ConfigErrors)
 	}
 }
+
+// With no watched folder setting a model, a change to the top-level model
+// marks every catalog's files to update.
+func TestCatalogWithoutOwnFolderModelUsesTopLevel(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	makeCatalog(t, a)
+	makeCatalog(t, b)
+	writeFile(t, a, "x.md", body("x"))
+	writeFile(t, b, "y.md", body("y"))
+	d, _ := newDaemon(t, a, b)
+	once(t, d, start)
+
+	d.Global.Model = "claude-other"
+	crawl(t, d, start.Add(time.Hour))
+	if err := d.publishStatus(); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []control.CatalogStatus{
+		{Dir: a, Files: 1, Summarized: 1, ToUpdate: 1},
+		{Dir: b, Files: 1, Summarized: 1, ToUpdate: 1},
+	}
+	if got := d.Snapshot().Catalogs; !slices.Equal(got, want) {
+		t.Errorf("catalogs = %+v, want %+v", got, want)
+	}
+}

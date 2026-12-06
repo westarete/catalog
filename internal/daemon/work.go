@@ -38,7 +38,7 @@ func (d *Daemon) Work(ctx context.Context, now time.Time, ignoreQuiet bool) (did
 	for _, c := range planner.Plan(cs, now) {
 		data, ok := d.readUnchanged(c)
 		if ok {
-			return d.summarize(ctx, now, c, d.recipeFor(cs, c), data)
+			return d.summarize(ctx, now, c, d.storeRecipe(cs, c), data)
 		}
 	}
 	return false, nil
@@ -85,13 +85,13 @@ func sendable(f model.FileState) bool {
 func (d *Daemon) candidate(dir string, f model.FileState) (planner.Candidate, error) {
 	c := planner.Candidate{Dir: dir, Rel: f.Rel, Hash: f.Hash, ChangedAt: f.ChangedAt}
 	var err error
-	if _, c.HasCurrent, err = d.Store.Summary(f.Hash, d.recipe()); err != nil {
+	if _, c.HasCurrent, err = d.Store.Summary(f.Hash, d.recipeFor(dir)); err != nil {
 		return c, err
 	}
 	if _, _, c.HasOlder, err = d.Store.AnySummary(f.Hash); err != nil {
 		return c, err
 	}
-	if _, c.HasPartial, err = d.Store.Summary(f.Hash, profiler.PartialRecipe(d.Global.Model)); err != nil {
+	if _, c.HasPartial, err = d.Store.Summary(f.Hash, profiler.PartialRecipe(d.settingsFor(dir).Model)); err != nil {
 		return c, err
 	}
 	failure, _, err := d.Store.Failure(dir, f.Rel)
@@ -153,7 +153,7 @@ func (d *Daemon) summarize(ctx context.Context, now time.Time, c planner.Candida
 	if err != nil {
 		return false, err
 	}
-	summaries, err := d.summaries(files)
+	summaries, err := d.summaries(c.Dir, files)
 	if err != nil {
 		return false, err
 	}
@@ -173,16 +173,16 @@ func (d *Daemon) summarize(ctx context.Context, now time.Time, c planner.Candida
 	return true, d.recordSummary(now, c, recipe, text, resp, time.Since(began))
 }
 
-// recipeFor returns the recipe to store c's new summary under: the partial
+// storeRecipe returns the recipe to store c's new summary under: the partial
 // recipe when the planner says the model would miss a neighbor's summary,
 // so the file is summarized again once that neighbor has one. cs holds every
 // candidate; a PDF the daemon doesn't send is never one, so it never counts
 // as a missing neighbor.
-func (d *Daemon) recipeFor(cs []planner.Candidate, c planner.Candidate) model.Recipe {
+func (d *Daemon) storeRecipe(cs []planner.Candidate, c planner.Candidate) model.Recipe {
 	if planner.WouldBePartial(cs, c) {
-		return profiler.PartialRecipe(d.Global.Model)
+		return profiler.PartialRecipe(d.settingsFor(c.Dir).Model)
 	}
-	return d.recipe()
+	return d.recipeFor(c.Dir)
 }
 
 // rejectionsInARow is how many different files the model may reject in a

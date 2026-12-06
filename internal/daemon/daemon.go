@@ -55,6 +55,9 @@ type Daemon struct {
 	// crawled lists the catalogs the last crawl recorded, which are the
 	// catalogs Work summarizes files in.
 	crawled []string
+	// catalogs holds the settings the last crawl worked out for each catalog in
+	// crawled.
+	catalogs map[string]settings.Resolved
 	// lastGood holds each catalog's own settings from the last config.toml
 	// that parsed. The settings are worked out again from it with the current global.toml.
 	lastGood map[string]settings.Catalog
@@ -125,8 +128,20 @@ func (d *Daemon) ConfigErrors() map[string]string {
 	return errs
 }
 
-func (d *Daemon) recipe() model.Recipe {
-	return profiler.Recipe(d.Global.Model)
+// settingsFor returns the settings the last crawl recorded for the catalog in
+// dir. A catalog the crawl didn't record gets the settings it would have with
+// no config.toml, so the model is never empty.
+func (d *Daemon) settingsFor(dir string) settings.Resolved {
+	if r, ok := d.catalogs[dir]; ok {
+		return r
+	}
+	return settings.Resolve(d.Global, dir, settings.Catalog{})
+}
+
+// recipeFor returns the recipe for summaries of the catalog in dir, which
+// follows the model its settings choose.
+func (d *Daemon) recipeFor(dir string) model.Recipe {
+	return profiler.Recipe(d.settingsFor(dir).Model)
 }
 
 // report journals a problem unless the same kind of problem with the same
@@ -156,6 +171,7 @@ func (d *Daemon) resolve(kind, dir, rel string) {
 func (d *Daemon) startCrawl() {
 	d.carried, d.reported = d.reported, map[problemKey]problem{}
 	d.crawled = nil
+	d.catalogs = map[string]settings.Resolved{}
 	d.changed = map[fileKey]bool{}
 	if d.lastGood == nil {
 		d.lastGood = map[string]settings.Catalog{}
