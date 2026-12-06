@@ -72,7 +72,7 @@ catalog daemon --once <folder>
 
 Crawls `<folder>` as the only watched folder, summarizes every file waiting in the catalogs it finds there, prints the result, and exits. It doesn't wait for a file to stay unchanged first, which the running daemon does. It doesn't answer status requests.
 
-It reads the state folder's `global.toml` for the model, the name of the key, and the `include` and `exclude` lists, and `keys.toml` for the API key. It ignores the `watch` list and watches only `<folder>`, made absolute against the current directory. It doesn't reread either file during the run.
+It reads the state folder's `global.toml` for the settings and `keys.toml` for the API keys. It crawls only `<folder>`, made absolute against the current directory, and none of the other folders in `watch`. Each catalog it finds gets the settings the running daemon would give it: those of the watched folders in `global.toml` that contain the catalog, combined as [Configuration](configuration.md#how-settings-combine) describes, or the top level's alone if no watched folder contains it. It doesn't reread either file during the run.
 
 Unlike the running daemon, it stops at once, with code 1, in these cases:
 
@@ -83,13 +83,13 @@ Unlike the running daemon, it stops at once, with code 1, in these cases:
 | Something other than a regular file is at either file's path | `catalog: <path>: not a regular file` |
 | Either file doesn't parse | `catalog: <path>: parse global.toml: line <n>: not valid TOML`, `catalog: <path>: parse keys.toml: line <n>: not valid TOML`, or another reason that quotes no value, such as `line <n>: unknown key` |
 | Either file is world-accessible | `catalog: <path>: world-accessible (mode <mode>); to fix it, run chmod o-rwx on it`, with the mode as `ls -l` shows it, such as `-rw-r--r--` |
-| `keys.toml` has no key under the name `global.toml` asks for, or an empty one | `catalog: <path> has no key under the name global.toml asks for` |
 
 Each `<path>` is the path of the file the message is about. No message names a key or the value of `key`.
 
 When the run reaches the crawl, it prints a report in the format of `catalog status` (below) to standard output, even if the run fails. These cases then exit with code 1:
 
-- The model service fails. The run stops at the first service problem and writes the error to standard error.
+- A catalog it found needs a key that `keys.toml` doesn't have, or has empty. The run stops before it summarizes anything, and the error says who asks for the key, as [Without a key](configuration.md#without-a-key) describes, for example `catalog: no key under the name the watched folder /Users/alex/src/acme asks for`.
+- The model service fails. The run stops at the first service problem, whichever key it came from, and writes the error to standard error.
 - The folder holds no catalog, whether because it can't be read or because nothing in it has a `.catalog/config.toml` file. The error is `catalog: no catalog in <absolute folder>: it can't be read, or nothing in it has a .catalog/config.toml file`, and the report says `No catalogs found.`
 - The folder holds catalogs, but none of their `.catalog/config.toml` files loads. The error is `catalog: no catalog in <absolute folder> loaded; see the Config error lines in the report`, and the report gives a `Config error` line for each catalog and says `No catalogs found.`
 - The store or the journal fails.
@@ -137,9 +137,9 @@ Your settings are in /Users/alex/Library/Application Support/com.westarete.catal
 - Setup writes the key and each folder as a TOML string, escaping quotation marks, backslashes, and control characters, so each reads back unchanged.
 - Setup creates the state folder with mode 0700 if it's missing. It creates each file with mode 0600, whatever the umask, and never replaces a file that exists. If writing a file fails, it removes the file.
 - If `global.toml` exists, setup doesn't ask for folders, changes nothing in it, and prints `Your settings are already in <path>. To change them, edit that file.`
-- If `keys.toml` exists, setup doesn't ask for a key and changes nothing in it. It prints one of these, checking for the key named by `key` in `global.toml`, or for `default` if `global.toml` sets no `key` or doesn't load:
-  - `To add your API key, set default in <path>.` when that name is `default` and the file has no such key.
-  - `To add your API key, add it to <path> under the name global.toml asks for.` when `global.toml` names another key and the file has no such key.
+- If `keys.toml` exists, setup doesn't ask for a key and changes nothing in it. It prints one of these, checking for every key in use, as [Configuration](configuration.md#keystoml) defines it. When `global.toml` lists no folders, it checks for the key the top level names, and for `default` if `global.toml` sets no `key` or doesn't load:
+  - `To add your API key, set default in <path>.` when the file lacks a key it checks for, and the first it lacks, in order by name, is `default`.
+  - `To add your API key, add it to <path> under the name global.toml asks for.` when the first key the file lacks has another name.
   - `Your API keys are already in <path>. To change them, edit that file.` otherwise, including when the file can't be read; `catalog status` then says why.
 - Setup prints what it found about existing files before it asks anything.
 - If the person presses Ctrl-C at a prompt, setup stops with exit code 1 and `catalog: setup interrupted` on standard error, before it writes `keys.toml`, `global.toml`, or the property list, or loads the agent.
@@ -199,7 +199,7 @@ Log: /Users/alex/Library/Logs/catalog.log
 
 - `Launch agent:` shows the property list's path, or `not installed; run catalog setup` if the file is missing. Off a Mac, this line is left out.
 - `Settings:` shows `global.toml`'s path, then `(valid)` if the file loads, `(not found; run catalog setup)`, or `(can't be read: <error>)`. The error is one the daemon would report, such as `parse global.toml: line 3: unknown key; did you mean exclude?`, and quotes no value from the file.
-- `Keys:` shows `keys.toml`'s path, then `(key set)` if the file has the key `global.toml` asks for, `(no key)` if it doesn't, `(not found; run catalog setup)`, or `(can't be read: <error>)`. When `global.toml` sets no `key` or doesn't load, status looks for `default`. Status never prints a key, a key's name, or the value of `key`.
+- `Keys:` shows `keys.toml`'s path, then `(key set)` if the file has every key in use, as [Configuration](configuration.md#keystoml) defines it, `(no key)` if it lacks any of them, `(not found; run catalog setup)`, or `(can't be read: <error>)`. When `global.toml` lists no folders, status looks for the key its top level names. When `global.toml` sets no `key` there or doesn't load, status looks for `default`. Status never prints a key, a key's name, or the value of `key`; the `Config error` line for `keys.toml` says which watched folders ask for a missing key.
 - `Log:` shows the log's path.
 
 Status prints its paths in full and without quotes, as `pwd` does, and so do setup and `catalog init` when they name a file. To use one in a shell, put it in double quotes, because `Application Support` has a space:
@@ -217,7 +217,7 @@ Daemon version: 0.7.3
 Started: 2026-11-19 09:12:05-05:00
 Last crawled: 2026-11-19 09:31:40-05:00
 Config error: /Users/alex/src/notes: parse config.toml: line 3: unknown key; did you mean exclude?
-Summarizing paused until 2026-11-19 09:33:10-05:00: the model service is not answering
+Summarizing paused until 2026-11-19 09:33:10-05:00: /Users/alex/src: the model service is not answering
 
 Catalogs:
   /Users/alex/src/notes: 41 files, 38 summarized, 3 waiting, 5 to update
@@ -232,8 +232,8 @@ The lines appear in this order:
 2. `Started: <time>`, or `Started: not yet` if the daemon hasn't recorded a start time.
 3. `Last crawled: <time>`. Before the first crawl ends, it reads `Last crawled: not yet`, and nothing else follows.
 4. One `Config error: <path>: <error>` line for each config file that didn't load on the last crawl, sorted by path. The path is the path of `global.toml` or `keys.toml`, or the folder of a catalog whose `.catalog/config.toml` didn't load.
-5. A pause line, if the daemon isn't summarizing. It reads `Summarizing paused until <time>: <reason>` when the daemon is waiting out a model service problem, and `Not summarizing: <reason>` when it can't summarize until someone fixes a settings file. With no API key loaded, the reason is `no API key loaded from keys.toml`.
-6. A blank line, then `Catalogs:` with one line per catalog, sorted by path, indented two spaces: `<folder>: <n> files, <n> summarized, <n> waiting, <n> to update`. A file counts as summarized when `catalog.md` has a summary of its content, under any recipe, and as waiting otherwise. Of the summarized files, `to update` counts the ones whose summary the daemon will write again: a summary written while another file in the catalog had none, as [the second pass](../explanation/profiles.md#the-second-pass) explains, or one under an older recipe. The recipe includes the model's name, so a change of `model` counts every summarized file as one to update. If the last crawl found no catalogs, the blank line is followed by `No catalogs found.` instead.
+5. One pause line for each watched folder whose catalogs the daemon isn't summarizing, sorted by folder. The folder is the innermost watched folder that contains those catalogs. The line reads `Summarizing paused until <time>: <folder>: <reason>` when the daemon is waiting out a model service problem with the key and model the folder's catalogs use, and `Not summarizing: <folder>: <reason>` when it can't summarize them until someone fixes a settings file. With no API key loaded for them, the reason is `no API key loaded from keys.toml`. If the last crawl found no catalogs and the daemon has no key loaded at all, each watched folder with an absolute path gets a `Not summarizing:` line.
+6. A blank line, then `Catalogs:` with one line per catalog, sorted by path, indented two spaces: `<folder>: <n> files, <n> summarized, <n> waiting, <n> to update`. A file counts as summarized when `catalog.md` has a summary of its content, under any recipe, and as waiting otherwise. Of the summarized files, `to update` counts the ones whose summary the daemon will write again: a summary written while another file in the catalog had none, as [the second pass](../explanation/profiles.md#the-second-pass) explains, or one under an older recipe. Each catalog's recipe includes the name of the model it uses, so a change to that model counts every summarized file in the catalog as one to update. If the last crawl found no catalogs, the blank line is followed by `No catalogs found.` instead.
 7. If any file or folder is failing, a blank line, then `Failing:` with one line per problem, sorted by folder and path, indented two spaces: `<path>: <error> (retry <time>)`. The retry is `next crawl` when the daemon tries again on every crawl.
 
 The daemon's status reflects its state after the last crawl or the last file it summarized.

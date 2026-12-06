@@ -7,6 +7,7 @@ These docs cover how to install and run catalog, what each command, setting, and
 These are steps for a task, in order.
 
 - [Install and run the daemon](how-to/install-and-run.md) installs the daemon with Homebrew, gives it a key and folders with `catalog setup`, puts a catalog in place, and uninstalls it.
+- [Use a different key or model for some folders](how-to/use-a-key-or-model-for-some-folders.md) gives some watched folders their own API key, model, or files to leave out.
 - [Move a repository from the earlier tool](how-to/move-from-the-earlier-tool.md) switches a repository that has a catalog from the earlier command-line tool to the daemon.
 - [Set up for development](how-to/set-up-for-development.md) installs what you need to work on catalog's code and docs, and builds the daemon from source.
 - [Release catalog](how-to/release.md) covers tagging and publishing a release.

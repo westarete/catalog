@@ -10,7 +10,7 @@ All paths below are for the account that runs the daemon. A file with mode 0600 
 | --- | --- | --- | --- |
 | `<state folder>` | the daemon, or `catalog setup` | 0700 | the files below whose paths start with it |
 | `<state folder>/keys.toml` | `catalog setup`, or a person | 0600 from `catalog setup` | the API keys |
-| `<state folder>/global.toml` | `catalog setup`, or a person | 0600 from `catalog setup` | the folders to watch and the global settings |
+| `<state folder>/global.toml` | `catalog setup`, or a person | 0600 from `catalog setup` | the folders to watch, the settings for every catalog, and the settings for each watched folder |
 | `<state folder>/store.db` | the daemon | 0600 | the store: files seen, summaries, failures |
 | `<state folder>/store.db-wal`, `store.db-shm` | SQLite, while the store is open | 0600 | recent writes to the store, and its shared memory |
 | `<state folder>/journal.jsonl` | the daemon | 0600 | one line for each event the daemon records |
@@ -65,13 +65,15 @@ The journal is a text file with one JSON object per line. The daemon only append
 
 A line omits the fields that don't apply. The journal names every file the daemon summarized and every error it met.
 
+The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the client's model answers again, it writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A pause ends without a `resume` event when the value of the key changes, or when the watched folders stop using that key and model. Neither event names a key.
+
 ### control.sock
 
 The status socket is a Unix socket. `catalog daemon` creates it when it starts answering `catalog status`, and removes it when it stops. It is created in two steps: `net.Listen` creates the socket, with the mode the process's umask allows, and then the daemon sets its mode to 0600. The folder around it is 0700 throughout.
 
 If a socket is already at the path and nothing answers on it, the daemon removes it first and listens anew. If a daemon answers there, or if something that isn't a socket is at the path, the daemon doesn't listen and writes `status won't answer: <error>` to standard error; it keeps working. [Commands](commands.md#catalog-daemon) describes the second daemon's refusal to start.
 
-Each connection gets the daemon's latest status as one JSON object and is closed. The status holds the start and last crawl times, the config errors, the pause reason, each catalog's folder with its counts of files, and each failing file with its error. It holds no summary text.
+Each connection gets the daemon's latest status as one JSON object and is closed. The status holds the start and last crawl times, the config errors, each watched folder whose catalogs the daemon isn't summarizing with the reason, each catalog's folder with its counts of files, and each failing file with its error. It holds no summary text.
 
 ### keys.toml
 
@@ -81,11 +83,11 @@ The daemon reads a key from no other file and no environment variable. `keys.tom
 
 ### global.toml
 
-`global.toml` holds the folders to watch, the model, the name of the key to use, and the `include` and `exclude` lists for every catalog. It holds no secret. If the file is missing, `catalog setup` creates it with mode 0600 whatever the umask; a person can also write it. The daemon only reads it, and won't use it while it is world-accessible, because whoever can change it decides which files go to the model service. `catalog setup` never changes a `global.toml` that exists. [Configuration](configuration.md#globaltoml) lists its keys.
+`global.toml` holds the folders to watch, and the model, the name of the key to use, and the `include` and `exclude` lists, both for every catalog and for the catalogs in each watched folder. It holds no secret. If the file is missing, `catalog setup` creates it with mode 0600 whatever the umask; a person can also write it. The daemon only reads it, and won't use it while it is world-accessible, because whoever can change it decides which files go to the model service. `catalog setup` never changes a `global.toml` that exists. [Configuration](configuration.md#globaltoml) lists its keys.
 
 ### What errors leave out
 
-Errors in the journal, the log, and the status name file paths and quote the error text they come with. The daemon never formats an API key into an error itself. No error, status line, or journal entry quotes a key, a key's name from `keys.toml`, or any other value from `keys.toml`, `global.toml`, or a catalog's `config.toml`, because a person may paste a key where it doesn't belong. The one exception is the folders listed in `watch`, which appear as paths: a relative one in its `Config error` line, and one the daemon can't read in a `Failing` line.
+Errors in the journal, the log, and the status name file paths and quote the error text they come with. The daemon never formats an API key into an error itself. No error, status line, or journal entry quotes a key, a key's name from `keys.toml`, or any other value from `keys.toml`, `global.toml`, or a catalog's `config.toml`, because a person may paste a key where it doesn't belong. The one exception is the folders listed in `watch`, which appear as paths: a relative one in its `Config error` line, a folder listed twice in its error, the folders that ask for a missing key in its error, each watched folder in a pause line and in `pause` and `resume` events, and one the daemon can't read in a `Failing` line.
 
 When one of those files doesn't parse, the error gives only the line, and the last key the parser read if that is a key the file can hold, for example `parse global.toml: line 2 (last key "model"): not valid TOML`, or `a value has the wrong type` in place of `not valid TOML`. An unknown key is reported by its line, never by its text, for example `parse config.toml: line 3: unknown key; did you mean exclude?`. The journal records each as a `config_error`, and `catalog status` shows it as a `Config error` line.
 
@@ -145,7 +147,7 @@ The daemon never writes to a file it summarizes.
 
 ## What leaves the machine
 
-For each file it summarizes, the daemon sends one request to the Anthropic Messages API, with the API key from `keys.toml`. The request holds:
+For each file it summarizes, the daemon sends one request to the Anthropic Messages API, with the API key from `keys.toml` that the file's catalog uses, so the request goes to the account that owns that key. The request holds:
 
 - the instruction text the daemon ships with
 - the file's path relative to its catalog, and its text cut at 400,000 bytes, or the whole PDF

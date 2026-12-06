@@ -44,7 +44,7 @@ Type each folder as a full path that starts with `/` or `~/`. The daemon starts 
 
 Setup keeps the key in `keys.toml` under the name `default`, and the folders in `global.toml`. The key lives only in `keys.toml`, in a folder and a file that only you can open, so `global.toml` holds no secret. The daemon doesn't read it from `ANTHROPIC_API_KEY` or from a command-line argument, so setup never asks for it that way. Press Ctrl-C at any prompt to stop setup with nothing written.
 
-You can run `catalog setup` again whenever you like. Setup leaves alone whichever of `keys.toml` and `global.toml` exists and tells you where it is, and asks only for what goes in a missing one. To change the key, edit `keys.toml`; to change the folders, edit `global.toml`. If `keys.toml` exists without your key, setup says how to add it. [Configuration](../reference/configuration.md) lists every key both files can hold. Setup also writes the launch agent's property list, `~/Library/LaunchAgents/com.westarete.catalog.plist`, and loads the agent again.
+You can run `catalog setup` again whenever you like. Setup leaves alone whichever of `keys.toml` and `global.toml` exists and tells you where it is, and asks only for what goes in a missing one. To change the key, edit `keys.toml`; to change the folders, edit `global.toml`. To use a different key or model for some of your folders, follow [Use a different key or model for some folders](use-a-key-or-model-for-some-folders.md). If `keys.toml` exists without your key, setup says how to add it. [Configuration](../reference/configuration.md) lists every key both files can hold. Setup also writes the launch agent's property list, `~/Library/LaunchAgents/com.westarete.catalog.plist`, and loads the agent again.
 
 Check on the daemon:
 
@@ -118,7 +118,7 @@ Versions 0.6.0 and 0.6.1 wrote settings this version doesn't load. Until you cha
    watch = ["~/src", "~/notes/Project Plans"]
    ```
 
-3. Rename `enumerate` to `include` and `ignore` to `exclude`, in `global.toml` and in each catalog's `.catalog/config.toml`. The new lists add to the global and built-in lists instead of replacing them ([Configuration](../reference/configuration.md#how-lists-combine)), so check what each list did:
+3. Rename `enumerate` to `include` and `ignore` to `exclude`, in `global.toml` and in each catalog's `.catalog/config.toml`. The new lists add to the global and built-in lists instead of replacing them ([Configuration](../reference/configuration.md#how-settings-combine)), so check what each list did:
 
    - An `enumerate` list that narrowed a catalog, such as `enumerate = ["docs/**/*.md"]`, widens it once you rename it to `include`. The daemon would then summarize files the old list left out and send them to your model provider. To narrow a catalog now, list what to leave out under `exclude`.
    - An `ignore` list that dropped a built-in pattern to bring `CLAUDE.md` or `AGENTS.md` into a catalog no longer does. The daemon always leaves those out.
