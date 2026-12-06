@@ -33,7 +33,7 @@ type Global struct {
 	// built-in ones. Lists combines them.
 	Include []string
 	Exclude []string
-	Watch   []string
+	Watch   []Folder
 }
 
 // Catalog holds the patterns one catalog's .catalog/config.toml lists.
@@ -58,11 +58,11 @@ func (g Global) KeyName() string {
 }
 
 type globalFile struct {
-	Key     string   `toml:"key"`
-	Model   string   `toml:"model"`
-	Include []string `toml:"include"`
-	Exclude []string `toml:"exclude"`
-	Watch   []string `toml:"watch"`
+	Key     string         `toml:"key"`
+	Model   string         `toml:"model"`
+	Include []string       `toml:"include"`
+	Exclude []string       `toml:"exclude"`
+	Watch   toml.Primitive `toml:"watch"`
 }
 
 // StateDir returns the folder where the daemon keeps its state.
@@ -174,20 +174,15 @@ func ParseGlobal(data []byte) (Global, error) {
 	if err != nil {
 		return Global{}, parseError(GlobalFile, globalKeys, err)
 	}
-	if err := unknownKeyError(GlobalFile, data, md, globalKeys); err != nil {
+	watch, err := parseWatch(GlobalFile, data, md, f.Watch)
+	if err != nil {
 		return Global{}, err
 	}
 	g := Global{Key: f.Key, Model: defaultModel, Include: f.Include, Exclude: f.Exclude}
 	if f.Model != "" {
 		g.Model = f.Model
 	}
-	for _, folder := range f.Watch {
-		folder, err := expandHome(folder)
-		if err != nil {
-			return Global{}, err
-		}
-		g.Watch = append(g.Watch, folder)
-	}
+	g.Watch = watch
 	return g, nil
 }
 
@@ -199,7 +194,7 @@ func ParseCatalog(data []byte) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, parseError(CatalogConfigFile, catalogKeys, err)
 	}
-	if err := unknownKeyError(CatalogConfigFile, data, md, catalogKeys); err != nil {
+	if err := unknownKeyError(CatalogConfigFile, data, md, func(toml.Key) map[string]bool { return catalogKeys }); err != nil {
 		return Catalog{}, err
 	}
 	return c, nil

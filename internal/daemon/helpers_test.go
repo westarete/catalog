@@ -112,7 +112,9 @@ func newDaemon(t *testing.T, watch ...string) (*Daemon, *fakeProvider) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.Watch = watch
+	for _, path := range watch {
+		g.Watch = append(g.Watch, settings.Folder{Path: path})
+	}
 	state := t.TempDir()
 	s, err := store.Open(filepath.Join(state, "store.db"))
 	if err != nil {

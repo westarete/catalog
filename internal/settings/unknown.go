@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -13,30 +14,39 @@ import (
 const maxSuggestDistance = 2
 
 // unknownKeyError returns an error for the first key in md that the decoder
-// didn't read, or nil if it read them all. known holds the keys the file
-// may define. The error gives the key's line and, if a known key is close,
-// that key's name. It never quotes the unknown key, because a person can
+// didn't read, or nil if it read them all. known returns the keys the file
+// may define at an unknown key's path. The error gives the key's line and,
+// if a known key is close, that key's name. It never quotes the unknown key, because a person can
 // paste a secret as a bare TOML key, and the error reaches the journal, the
 // log, and catalog status.
-func unknownKeyError(file string, data []byte, md toml.MetaData, known map[string]bool) error {
+func unknownKeyError(file string, data []byte, md toml.MetaData, known func(toml.Key) map[string]bool) error {
 	undecoded := md.Undecoded()
 	if len(undecoded) == 0 {
 		return nil
 	}
-	name := undecoded[0][len(undecoded[0])-1]
+	path := undecoded[0]
+	name := path[len(path)-1]
 	msg := "unknown key"
 	if line := keyLine(data, name); line > 0 {
 		msg = fmt.Sprintf("line %d: %s", line, msg)
 	}
-	if suggestion := nearestKey(name, known); suggestion != "" {
+	if suggestion := nearestKey(name, known(path)); suggestion != "" {
 		msg += "; did you mean " + suggestion + "?"
 	}
 	return fmt.Errorf("parse %s: %s", file, msg)
 }
 
+// inlineKey matches name, bare or quoted, right after a { or a comma and
+// before an =, which is how a key sits in an inline table that shares its
+// line with other keys.
+func inlineKey(name string) *regexp.Regexp {
+	n := regexp.QuoteMeta(name)
+	return regexp.MustCompile(`[{,]\s*(?:` + n + `|"` + n + `"|'` + n + `')\s*=`)
+}
+
 // keyLine returns the number of the first line of data that defines a key or
 // table whose last part is name, or 0 if there is none. Comment lines don't
-// count.
+// count, and a key inside an inline table counts as its line's.
 func keyLine(data []byte, name string) int {
 	for i, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -52,6 +62,9 @@ func keyLine(data []byte, name string) int {
 			key, _, found = strings.Cut(line, "=")
 			if !found {
 				continue
+			}
+			if inlineKey(name).MatchString(line) {
+				return i + 1
 			}
 		}
 		parts := strings.Split(key, ".")

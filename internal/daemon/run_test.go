@@ -435,7 +435,7 @@ func TestRunMissingGlobalIsConfigError(t *testing.T) {
 	if n := len(eventsOfKind(t, d, journal.KindConfigError)); n != 1 {
 		t.Errorf("config errors = %d, want 1", n)
 	}
-	if len(d.Global.Watch) != 1 || d.Global.Watch[0] != root {
+	if len(d.Global.Watch) != 1 || d.Global.Watch[0].Path != root {
 		t.Errorf("watch = %v, want the last good list", d.Global.Watch)
 	}
 }

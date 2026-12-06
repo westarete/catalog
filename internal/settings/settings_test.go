@@ -53,7 +53,7 @@ func TestParseGlobalWatchList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{filepath.Join(home, "a"), "/b", home, "~other/x"}
+	want := []Folder{{Path: filepath.Join(home, "a")}, {Path: "/b"}, {Path: home}, {Path: "~other/x"}}
 	if !reflect.DeepEqual(g.Watch, want) {
 		t.Errorf("Watch = %v, want %v", g.Watch, want)
 	}
@@ -260,8 +260,13 @@ func TestParseGlobalErrorNamesOnlyKnownKeys(t *testing.T) {
 	}
 
 	_, err = ParseGlobal([]byte("watch = 3"))
-	if err == nil || !strings.Contains(err.Error(), `"watch"`) {
-		t.Errorf("error %v should name watch", err)
+	if err == nil || !strings.Contains(err.Error(), "watch takes a list") {
+		t.Errorf("error %v should say what watch takes", err)
+	}
+
+	_, err = ParseGlobal([]byte(`watch = ["/a", 3]`))
+	if err == nil || !strings.Contains(err.Error(), "line 1") || !strings.Contains(err.Error(), "wrong type") {
+		t.Errorf("error %v should say line 1 has the wrong type", err)
 	}
 }
 

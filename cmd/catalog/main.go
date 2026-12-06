@@ -155,7 +155,7 @@ func runOnce(ctx context.Context, folder string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	g.Watch = []string{abs}
+	g.Watch = []settings.Folder{{Path: abs}}
 	d, err := openDaemon(stateDir)
 	if err != nil {
 		return err

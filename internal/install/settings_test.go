@@ -28,7 +28,11 @@ func readBack(t *testing.T, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return g.Watch
+	var paths []string
+	for _, f := range g.Watch {
+		paths = append(paths, f.Path)
+	}
+	return paths
 }
 
 // expanded returns folder with ~ replaced by the home folder, as the daemon

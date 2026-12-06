@@ -677,7 +677,7 @@ func TestSetupSettingsLoadForTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{filepath.Join(homeOf(t), "src")}
-	if key != "sk-test" || len(g.Watch) != 1 || g.Watch[0] != want[0] {
+	if key != "sk-test" || len(g.Watch) != 1 || g.Watch[0].Path != want[0] {
 		t.Errorf("loadSettings = key %q, watch %v; want sk-test and %v", key, g.Watch, want)
 	}
 }

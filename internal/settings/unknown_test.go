@@ -116,7 +116,7 @@ func TestUnknownKeyDottedAndQuoted(t *testing.T) {
 
 // If the key's line can't be found, the error has no line and still no key.
 func TestUnknownKeyWithoutLine(t *testing.T) {
-	err := unknownKeyError("config.toml", []byte("nothing to see\n"), undecodedKey(t, "colour = 1"), catalogKeys)
+	err := unknownKeyError("config.toml", []byte("nothing to see\n"), undecodedKey(t, "colour = 1"), func(toml.Key) map[string]bool { return catalogKeys })
 	want := "parse config.toml: unknown key"
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)

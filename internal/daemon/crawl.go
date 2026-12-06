@@ -34,10 +34,10 @@ func (d *Daemon) Crawl(now time.Time) error {
 	defer d.endCrawl()
 	errs := []error{d.reloadGlobal(now)}
 	for _, folder := range d.Global.Watch {
-		if folder == "" {
+		if folder.Path == "" {
 			continue
 		}
-		errs = append(errs, d.crawlFolder(now, folder))
+		errs = append(errs, d.crawlFolder(now, folder.Path))
 	}
 	return errors.Join(errs...)
 }

@@ -54,7 +54,7 @@ func watchLine(globalPath, folder string) string {
 		return ""
 	}
 	for _, watched := range g.Watch {
-		if isWithin(folder, watched) {
+		if isWithin(folder, watched.Path) {
 			return "The daemon watches this folder.\n"
 		}
 	}
