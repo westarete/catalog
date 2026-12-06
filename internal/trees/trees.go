@@ -75,10 +75,10 @@ func hasConfig(watched fs.FS, dir string) bool {
 }
 
 // Members returns the sorted slash paths of the regular files in catalog that
-// match an include glob and no exclude glob. It leaves out anything under a
-// directory listed in nested (relative to catalog), such as a boundary from
+// match an include pattern and no exclude pattern. It leaves out anything under
+// a directory listed in nested (relative to catalog), such as a boundary from
 // FindCatalogs, under .git, or under .catalog.
-func Members(catalog fs.FS, include, exclude, nested []string) ([]string, error) {
+func Members(catalog fs.FS, include, exclude []Pattern, nested []string) ([]string, error) {
 	var members []string
 	err := fs.WalkDir(catalog, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -109,12 +109,42 @@ func skipsDir(p, name string, nested []string) bool {
 	return name == gitDir || name == catalogDir || slices.Contains(nested, p)
 }
 
-func isMember(p string, include, exclude []string) bool {
+func isMember(p string, include, exclude []Pattern) bool {
 	return matchesAny(include, p) && !matchesAny(exclude, p)
 }
 
-func matchesAny(patterns []string, p string) bool {
-	return slices.ContainsFunc(patterns, func(pattern string) bool {
-		return Match(pattern, p)
+func matchesAny(patterns []Pattern, p string) bool {
+	return slices.ContainsFunc(patterns, func(pattern Pattern) bool {
+		return pattern.Matches(p)
 	})
+}
+
+// Pattern is a glob that matches a file by its path from the folder the
+// pattern belongs to, which may be above the catalog.
+type Pattern struct {
+	// Glob is matched against the file's path from the folder the pattern
+	// belongs to.
+	Glob string
+	// Prefix is the slash path from that folder to the catalog's folder, or ""
+	// when they are the same folder.
+	Prefix string
+}
+
+// Matches reports whether the pattern matches rel, a slash path from the
+// catalog's folder.
+func (p Pattern) Matches(rel string) bool {
+	if p.Prefix == "" {
+		return Match(p.Glob, rel)
+	}
+	return Match(p.Glob, path.Join(p.Prefix, rel))
+}
+
+// Patterns returns each glob as a Pattern that matches from the catalog's own
+// folder.
+func Patterns(globs []string) []Pattern {
+	patterns := make([]Pattern, len(globs))
+	for i, glob := range globs {
+		patterns[i] = Pattern{Glob: glob}
+	}
+	return patterns
 }

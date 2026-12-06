@@ -193,7 +193,7 @@ func TestCrawlForgetsVanishedCatalog(t *testing.T) {
 
 func TestBuiltinsNoLongerExcludeREADME(t *testing.T) {
 	include, exclude := settings.Lists(settings.Global{}, settings.Catalog{})
-	got, err := trees.Members(fstest.MapFS{"README.md": {}, "CLAUDE.md": {}, "sub/AGENTS.md": {}}, include, exclude, nil)
+	got, err := trees.Members(fstest.MapFS{"README.md": {}, "CLAUDE.md": {}, "sub/AGENTS.md": {}}, trees.Patterns(include), trees.Patterns(exclude), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestCatalogIncludeCannotUndoGlobalExclude(t *testing.T) {
 		t.Fatal(err)
 	}
 	include, exclude := settings.Lists(g, c)
-	got, err := trees.Members(fstest.MapFS{"secrets.txt": {}, "notes.txt": {}}, include, exclude, nil)
+	got, err := trees.Members(fstest.MapFS{"secrets.txt": {}, "notes.txt": {}}, trees.Patterns(include), trees.Patterns(exclude), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

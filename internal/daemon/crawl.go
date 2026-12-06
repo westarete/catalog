@@ -74,7 +74,7 @@ func (d *Daemon) crawlCatalog(now time.Time, dir string, nested []string) error 
 	}
 	files := d.FS(dir)
 	// The folder walk already journaled any directory the walk can't read.
-	members, err := trees.Members(&tolerantFS{FS: files}, g.include, g.exclude, nested)
+	members, err := trees.Members(&tolerantFS{FS: files}, trees.Patterns(g.include), trees.Patterns(g.exclude), nested)
 	if err != nil {
 		return errors.Join(configErr, d.report(failureEvent(now, dir, "", err.Error())))
 	}
