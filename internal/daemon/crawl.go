@@ -34,13 +34,25 @@ func (d *Daemon) Crawl(now time.Time) error {
 	defer d.endCrawl()
 	errs := []error{d.reloadGlobal(now)}
 	seen := map[string]bool{}
-	for _, folder := range d.Global.Watch {
-		if folder.Path == "" {
-			continue
-		}
-		errs = append(errs, d.crawlFolder(now, folder.Path, seen))
+	for _, path := range d.crawlRoots() {
+		errs = append(errs, d.crawlFolder(now, path, seen))
 	}
 	return errors.Join(errs...)
+}
+
+// crawlRoots returns the folders Crawl crawls: Roots if it's set, and the
+// watched folders otherwise.
+func (d *Daemon) crawlRoots() []string {
+	if d.Roots != nil {
+		return d.Roots
+	}
+	var paths []string
+	for _, folder := range d.Global.Watch {
+		if folder.Path != "" {
+			paths = append(paths, folder.Path)
+		}
+	}
+	return paths
 }
 
 // crawlFolder crawls the catalogs in folder, except those in seen, which an

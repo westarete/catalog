@@ -29,6 +29,9 @@ type Daemon struct {
 	Global      settings.Global
 	Store       *store.Store
 	JournalPath string
+	// Roots, if set, lists the absolute folders Crawl crawls, and no others.
+	// Each catalog still takes its settings from the folders in Global.Watch.
+	Roots []string
 	// FS opens a folder for reading, given its absolute path.
 	FS func(dir string) fs.FS
 	// GlobalPath, if set, names the global.toml that each crawl rereads
@@ -135,12 +138,26 @@ func (d *Daemon) Once(ctx context.Context, clock func() time.Time) (err error) {
 	if err := d.Crawl(clock()); err != nil {
 		return err
 	}
+	if err := d.checkKeys(); err != nil {
+		return err
+	}
 	for {
 		did, err := d.Work(ctx, clock(), true)
 		if err != nil || !did {
 			return err
 		}
 	}
+}
+
+// checkKeys returns noKeyError for the first crawled catalog, in sorted
+// order, whose key keys.toml lacks, and nil if every crawled catalog has one.
+func (d *Daemon) checkKeys() error {
+	for _, dir := range slices.Sorted(slices.Values(d.crawled)) {
+		if d.clientFor(dir) == nil {
+			return noKeyError(d.Global, d.settingsFor(dir).KeyName)
+		}
+	}
+	return nil
 }
 
 // ConfigErrors returns the config files that failed to load on the last

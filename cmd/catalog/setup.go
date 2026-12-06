@@ -167,48 +167,64 @@ func readHiddenKey(ctx context.Context, fd int) (string, error) {
 
 // settingsState reports on global.toml and keys.toml in stateDir for
 // status: whether each exists or can't be read, and whether keys.toml has
-// the key global.toml asks for. It never returns a key or its name.
+// every key the watched folders use. It never returns a key or its name.
 func settingsState(stateDir string) (install.Settings, install.Keys) {
 	path := filepath.Join(stateDir, settings.GlobalFile)
-	// A global.toml that doesn't load gives the zero Global, whose KeyName
-	// is DefaultKeyName.
+	// A global.toml that doesn't load gives the zero Global, which watches
+	// nothing and asks for the key DefaultKeyName.
 	g, err := settings.ReadGlobalFile(path)
 	s := install.Settings{Path: path, Found: !errors.Is(err, fs.ErrNotExist)}
 	if s.Found {
 		s.Err = err
 	}
-	return s, keysState(stateDir, g.KeyName())
+	k, _ := keysState(stateDir, keyNamesInUse(g))
+	return s, k
+}
+
+// keyNamesInUse returns the names of the keys the watched folders in g use,
+// or the top-level key's name if there are no folders yet.
+func keyNamesInUse(g settings.Global) []string {
+	if names := settings.KeysInUse(g); len(names) > 0 {
+		return names
+	}
+	return []string{g.KeyName()}
 }
 
 // keysState reports on keys.toml in stateDir for status, and whether it has
-// the key called name.
-func keysState(stateDir, name string) install.Keys {
+// every key in names, which must not be empty. It also returns the first name
+// keys.toml lacks, or "" if it has them all or can't be read.
+func keysState(stateDir string, names []string) (install.Keys, string) {
 	path := filepath.Join(stateDir, settings.KeysFile)
 	keys, err := settings.ReadKeysFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return install.Keys{Path: path}
+		return install.Keys{Path: path}, names[0]
 	}
 	if err != nil {
-		return install.Keys{Path: path, Found: true, Err: err}
+		return install.Keys{Path: path, Found: true, Err: err}, ""
 	}
-	return install.Keys{Path: path, Found: true, HasKey: keys[name] != ""}
+	for _, name := range names {
+		if keys[name] == "" {
+			return install.Keys{Path: path, Found: true}, name
+		}
+	}
+	return install.Keys{Path: path, Found: true, HasKey: true}, ""
 }
 
-// keyCheck says whether keys.toml in stateDir has the key global.toml asks
-// for, or default if global.toml is missing or doesn't load.
+// keyCheck says whether keys.toml in stateDir has every key the watched
+// folders in global.toml use. If it doesn't, it says whether the first
+// missing key is the default one. A global.toml that is missing or doesn't
+// load counts as asking for the default key; status reports the error.
 func keyCheck(stateDir string) install.KeyCheck {
-	// A global.toml that doesn't load gives the zero Global, whose KeyName
-	// is DefaultKeyName; status reports the error.
 	g, _ := settings.ReadGlobalFile(filepath.Join(stateDir, settings.GlobalFile))
-	k := keysState(stateDir, g.KeyName())
-	if k.Err != nil {
+	k, missing := keysState(stateDir, keyNamesInUse(g))
+	switch {
+	case k.Err != nil:
 		return install.KeyUnknown
-	}
-	if k.HasKey {
+	case k.HasKey:
 		return install.KeyFound
-	}
-	if g.KeyName() == settings.DefaultKeyName {
+	case missing == settings.DefaultKeyName:
 		return install.DefaultKeyMissing
+	default:
+		return install.NamedKeyMissing
 	}
-	return install.NamedKeyMissing
 }

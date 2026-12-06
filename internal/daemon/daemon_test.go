@@ -14,6 +14,7 @@ import (
 	"westarete.com/catalog/internal/journal"
 	"westarete.com/catalog/internal/models"
 	"westarete.com/catalog/internal/profiler"
+	"westarete.com/catalog/internal/settings"
 	"westarete.com/catalog/internal/store"
 )
 
@@ -859,5 +860,70 @@ func TestRejectionsInARowCountDifferentFiles(t *testing.T) {
 	crawl(t, d, retry)
 	if _, err := workErr(t, d, retry); !isServiceError(err) {
 		t.Errorf("Work on the third file = %v, want a service error", err)
+	}
+}
+
+// Once crawls only Roots, yet each catalog still takes its key from the
+// watched folder that contains it.
+func TestOnceUsesWatchedFolderSettings(t *testing.T) {
+	root := t.TempDir()
+	c := filepath.Join(root, "a", "c")
+	makeCatalog(t, c)
+	writeFile(t, c, "x.md", body("x"))
+	other := filepath.Join(root, "b")
+	makeCatalog(t, other)
+	writeFile(t, other, "y.md", body("y"))
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	d.Global.Watch = []settings.Folder{{Path: filepath.Join(root, "a"), Key: "one"}, {Path: other}}
+	d.Roots = []string{c}
+	d.UseKeys(settings.Keys{"one": "key-one", settings.DefaultKeyName: "key-default"})
+
+	once(t, d, start)
+
+	assertNames(t, requestedNames(k.provider("key-one")), "x")
+	if len(k.built) != 1 {
+		t.Errorf("providers built for %v, want only key-one; Roots must keep Once out of the other folder", k.built)
+	}
+}
+
+// Once stops before it summarizes anything if a crawled catalog has no key,
+// and its error names the folder, never the key.
+func TestOnceStopsOnMissingKeyBeforeSummarizing(t *testing.T) {
+	a, b := twoFolders(t)
+	d, p := newDaemon(t)
+	d.Global.Watch = []settings.Folder{{Path: a, Key: "sk-secret-name"}, {Path: b}}
+	d.UseKeys(settings.Keys{settings.DefaultKeyName: "key-1"})
+
+	err := d.Once(context.Background(), fixedClock(start))
+
+	if err == nil || !strings.Contains(err.Error(), a) {
+		t.Fatalf("Once error = %v, want one naming %s", err, a)
+	}
+	if strings.Contains(err.Error(), "sk-secret-name") {
+		t.Errorf("Once error names the key: %v", err)
+	}
+	if p.calls() != 0 {
+		t.Errorf("provider got %d calls, want none", p.calls())
+	}
+}
+
+// Once stops at the first service problem, even when other catalogs use a
+// key that works.
+func TestOnceStopsAtFirstServiceProblem(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	d.Global.Watch = []settings.Folder{{Path: a, Key: "one"}, {Path: b, Key: "two"}}
+	d.UseKeys(settings.Keys{"one": "key-one", "two": "key-two"})
+
+	err := d.Once(context.Background(), fixedClock(start))
+
+	if err == nil || !strings.Contains(err.Error(), "529") {
+		t.Fatalf("Once error = %v, want the 529", err)
+	}
+	if n := k.provider("key-two").calls(); n != 0 {
+		t.Errorf("the other catalog's key got %d calls, want none", n)
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -138,16 +139,19 @@ func runStatus(stdout, stderr io.Writer) int {
 	return 0
 }
 
-// runOnce crawls folder as the only watched folder, summarizes every file
-// waiting in its catalogs, and prints what it found, as status would. It
-// stops at once unless global.toml loads and keys.toml has the key it asks
-// for, and fails if it finds no catalog or none of their configs load.
+// runOnce crawls folder, summarizes every file waiting in its catalogs, and
+// prints what it found, as status would. Each catalog takes its settings from
+// the watched folder in global.toml that contains it; a folder global.toml
+// doesn't watch gets the top-level settings. It stops at once unless
+// global.toml and keys.toml load, stops before summarizing if a catalog needs
+// a key keys.toml lacks, and fails if it finds no catalog or none of their
+// configs load.
 func runOnce(ctx context.Context, folder string, stdout io.Writer) error {
 	stateDir, err := privateStateDir()
 	if err != nil {
 		return err
 	}
-	g, key, err := loadSettings(stateDir)
+	g, keys, err := loadSettings(stateDir)
 	if err != nil {
 		return err
 	}
@@ -155,14 +159,18 @@ func runOnce(ctx context.Context, folder string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	g.Watch = []settings.Folder{{Path: abs}}
+	if !slices.ContainsFunc(g.Watch, func(f settings.Folder) bool { return filepath.Clean(f.Path) == abs }) {
+		g.Watch = append(g.Watch, settings.Folder{Path: abs})
+	}
 	d, err := openDaemon(stateDir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = d.Store.Close() }()
 	d.Global = g
-	d.UseKeys(settings.Keys{g.KeyName(): key})
+	d.Roots = []string{abs}
+	d.NewProvider = models.NewAnthropic
+	d.UseKeys(keys)
 	err = d.Once(ctx, time.Now)
 	s := d.Snapshot()
 	_, _ = fmt.Fprint(stdout, control.Format(s, version))
@@ -289,28 +297,25 @@ func privateStateDir() (string, error) {
 }
 
 // loadSettings reads global.toml and keys.toml in stateDir, and returns the
-// settings and the API key global.toml asks for. Both files must exist, and
-// keys.toml must have that key. No error names the key or quotes it.
-func loadSettings(stateDir string) (settings.Global, string, error) {
+// settings and the API keys. Both files must exist. It doesn't check that
+// keys.toml has the keys the watched folders use; a run does that once it
+// knows which catalogs need which. No error names a key or quotes it.
+func loadSettings(stateDir string) (settings.Global, settings.Keys, error) {
 	globalPath := filepath.Join(stateDir, settings.GlobalFile)
 	g, err := settings.ReadGlobalFile(globalPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return settings.Global{}, "", fmt.Errorf("no settings file at %s; run catalog setup", globalPath)
+		return settings.Global{}, nil, fmt.Errorf("no settings file at %s; run catalog setup", globalPath)
 	}
 	if err != nil {
-		return settings.Global{}, "", fmt.Errorf("%s: %w", globalPath, err)
+		return settings.Global{}, nil, fmt.Errorf("%s: %w", globalPath, err)
 	}
 	keysPath := filepath.Join(stateDir, settings.KeysFile)
 	keys, err := settings.ReadKeysFile(keysPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return settings.Global{}, "", fmt.Errorf("no API keys file at %s; run catalog setup", keysPath)
+		return settings.Global{}, nil, fmt.Errorf("no API keys file at %s; run catalog setup", keysPath)
 	}
 	if err != nil {
-		return settings.Global{}, "", fmt.Errorf("%s: %w", keysPath, err)
+		return settings.Global{}, nil, fmt.Errorf("%s: %w", keysPath, err)
 	}
-	key := keys[g.KeyName()]
-	if key == "" {
-		return settings.Global{}, "", fmt.Errorf("%s has no key under the name global.toml asks for", keysPath)
-	}
-	return g, key, nil
+	return g, keys, nil
 }

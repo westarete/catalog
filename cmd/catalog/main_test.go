@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"westarete.com/catalog/internal/control"
+	"westarete.com/catalog/internal/install"
+	"westarete.com/catalog/internal/settings"
 )
 
 // stateDir points the state folder at a temp home and returns it. The home
@@ -65,18 +67,16 @@ func TestOnceWithoutGlobalConfig(t *testing.T) {
 	}
 }
 
-// --once stops before it opens the Store unless keys.toml holds the key
-// global.toml asks for, and its message never repeats a name or a key.
+// --once stops before it opens the Store unless keys.toml exists and is
+// private, and its message never repeats a key.
 func TestOnceRefusesWithoutKey(t *testing.T) {
 	for name, c := range map[string]struct {
 		global, keys string
 		keysMode     os.FileMode
 		want         string
 	}{
-		"no keys.toml":           {"", "", 0, "no API keys file at "},
-		"world-accessible":       {"", `default = "sk-secret"`, 0o604, "world-accessible"},
-		"no default key":         {"", `other = "sk-secret"`, 0o600, "has no key under the name global.toml asks for"},
-		"no key under that name": {`key = "sk-pasted"`, `default = "sk-secret"`, 0o600, "has no key under the name global.toml asks for"},
+		"no keys.toml":     {"", "", 0, "no API keys file at "},
+		"world-accessible": {"", `default = "sk-secret"`, 0o604, "world-accessible"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := stateDir(t)
@@ -98,6 +98,36 @@ func TestOnceRefusesWithoutKey(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(dir, "store.db")); !os.IsNotExist(err) {
 				t.Errorf("store.db created before the key was checked: %v", err)
+			}
+		})
+	}
+}
+
+// A missing key is found once the crawl knows which catalogs need it; --once
+// then stops before it summarizes anything, and never repeats a key's name.
+func TestOnceStopsWithoutKeyForCatalog(t *testing.T) {
+	for name, c := range map[string]struct{ global, keys string }{
+		"no default key":         {"", `other = "sk-secret"`},
+		"no key under that name": {`key = "sk-pasted"`, `default = "sk-secret"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := stateDir(t)
+			writeSettings(t, dir, c.global, c.keys)
+			folder := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(folder, ".catalog"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, ".catalog", "config.toml"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			code, _, stderr := runCatalogOut(context.Background(), "daemon", "--once", folder)
+
+			if code == 0 || !strings.Contains(stderr, "no key under the name global.toml asks for") {
+				t.Errorf("code %d, stderr:\n%s", code, stderr)
+			}
+			if strings.Contains(stderr, "sk-") {
+				t.Errorf("stderr names a key:\n%s", stderr)
 			}
 		})
 	}
@@ -674,13 +704,13 @@ func TestSetupSettingsLoadForTheDaemon(t *testing.T) {
 		t.Fatalf("code %d", code)
 	}
 
-	g, key, err := loadSettings(dir)
+	g, keys, err := loadSettings(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{filepath.Join(homeOf(t), "src")}
-	if key != "sk-test" || len(g.Watch) != 1 || g.Watch[0].Path != want[0] {
-		t.Errorf("loadSettings = key %q, watch %v; want sk-test and %v", key, g.Watch, want)
+	if keys[settings.DefaultKeyName] != "sk-test" || len(g.Watch) != 1 || g.Watch[0].Path != want[0] {
+		t.Errorf("loadSettings = key %q, watch %v; want sk-test and %v", keys[settings.DefaultKeyName], g.Watch, want)
 	}
 }
 
@@ -935,6 +965,60 @@ func TestStatusSaysWhetherKeyIsSet(t *testing.T) {
 	}
 }
 
+// With several folders, the Keys line says whether keys.toml has every key
+// in use, and never names one.
+func TestStatusKeysLineEveryKeyInUse(t *testing.T) {
+	dir := stateDir(t)
+	onMacForTest(t, false)
+	keys := filepath.Join(dir, "keys.toml")
+	global := `watch = { "/a" = { key = "one" }, "/b" = { key = "two" } }`
+	for _, c := range []struct{ keys, want string }{
+		{"one = \"sk-1\"\ntwo = \"sk-2\"", keys + " (key set)"},
+		{`one = "sk-1"`, keys + " (no key)"},
+	} {
+		writeSettings(t, dir, global, c.keys)
+		_, stdout, _ := runCatalogOut(context.Background(), "status")
+		if !strings.Contains(stdout, "Keys: "+c.want+"\n") {
+			t.Errorf("keys %q: stdout:\n%s\nwant Keys: %s", c.keys, stdout, c.want)
+		}
+		if strings.Contains(stdout, "two") || strings.Contains(stdout, "sk-") {
+			t.Errorf("keys %q: status named a key:\n%s", c.keys, stdout)
+		}
+	}
+}
+
+// With no folders, the Keys line checks the top-level key, as before.
+func TestStatusKeysLineNoFolders(t *testing.T) {
+	dir := stateDir(t)
+	onMacForTest(t, false)
+	writeSettings(t, dir, "", `default = "sk-secret"`)
+
+	_, stdout, _ := runCatalogOut(context.Background(), "status")
+
+	if want := "Keys: " + filepath.Join(dir, "keys.toml") + " (key set)\n"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout:\n%s\nwant %s", stdout, want)
+	}
+}
+
+// Setup asks for the first missing key's kind: default, or a named key.
+func TestKeyCheckFirstMissingName(t *testing.T) {
+	dir := stateDir(t)
+	global := `watch = { "/a" = { key = "two" }, "/b" = {} }`
+	for _, c := range []struct {
+		keys string
+		want install.KeyCheck
+	}{
+		{`two = "sk-2"`, install.DefaultKeyMissing},
+		{`default = "sk-1"`, install.NamedKeyMissing},
+		{"default = \"sk-1\"\ntwo = \"sk-2\"", install.KeyFound},
+	} {
+		writeSettings(t, dir, global, c.keys)
+		if got := keyCheck(dir); got != c.want {
+			t.Errorf("keys %q: keyCheck = %v, want %v", c.keys, got, c.want)
+		}
+	}
+}
+
 func TestStatusSaysSettingsAreValid(t *testing.T) {
 	dir := stateDir(t)
 	onMacForTest(t, false)
@@ -1112,6 +1196,23 @@ func TestInitSaysWhetherWatched(t *testing.T) {
 				t.Errorf("code %d\nstdout %q\nstderr %q\nwant stdout %q", code, out, errOut, want)
 			}
 		})
+	}
+}
+
+// A folder inside a folder written as a watch table entry is watched.
+func TestInitWatchLineTableForm(t *testing.T) {
+	dir := stateDir(t)
+	watched := t.TempDir()
+	inside := filepath.Join(watched, "docs")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGlobal(t, dir, fmt.Sprintf("watch = { %q = { key = \"one\" } }", watched))
+
+	_, out, _ := runCatalogOut(context.Background(), "init", inside)
+
+	if !strings.Contains(out, "The daemon watches this folder.\n") {
+		t.Errorf("stdout:\n%s", out)
 	}
 }
 
