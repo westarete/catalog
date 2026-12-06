@@ -27,5 +27,17 @@
       "Bash(git remote -v)",
       "Bash(git restore --staged *)"
     ]
+  },
+  "enabledPlugins": {
+    "operations@westarete-internal": true
+  },
+  "extraKnownMarketplaces": {
+    "westarete-internal": {
+      "source": {
+        "source": "github",
+        "repo": "westarete/internal-skills"
+      },
+      "autoUpdate": true
+    }
   }
 }

@@ -6,9 +6,9 @@ This file governs agent behavior in this repository: communication habits, proce
 
 This file is instructions, not documentation. Use [Anthropic's best practices for skills](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) for guidance on how to get good results using file.
 
-## Corrections go in the repo, not memory
+## Lessons go in the repo, and they cost context
 
-Never save a lesson to Claude's memory, in Claude Code, chat, or Cowork, even when the user asks you to remember something. Memory fixes the behavior for one person, and everyone else on the team keeps getting it. When the user corrects you, or you want to remember something for next time, load `operations:shared-behavior` and propose where the fix belongs: this file, a skill in `.claude/skills/`, or a skill in West Arete's marketplace.
+Never save a lesson to Claude's memory, even when the user asks you to remember something: memory reaches one person on one machine. A rule in this repo costs context too, since every agent reads this file in every conversation. Before proposing a rule, or writing to any `CLAUDE.md`, `AGENTS.md`, or skill, load `operations:agent-behavior`, which decides whether it's worth that cost and where it belongs, often nowhere.
 
 ## Working with the developer
 
