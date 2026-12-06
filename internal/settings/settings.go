@@ -77,7 +77,7 @@ func StateDir() (string, error) {
 // decodeErrorPlace matches where the TOML decoder says a value of the
 // wrong type sits. Those errors aren't a ParseError, so their line and key
 // come only from the message.
-var decodeErrorPlace = regexp.MustCompile(`line (\d+) \(last key "([^"]*)"\)`)
+var decodeErrorPlace = regexp.MustCompile(`line (\d+) \(last key "(.*)"\)`)
 
 // parseError says where the file called name fails to parse without the
 // decoder's own message, which can quote part of a value, such as an API key

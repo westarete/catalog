@@ -138,3 +138,21 @@ func TestWatchPastedKeyNotQuoted(t *testing.T) {
 		t.Errorf("error quotes the key: %v", err)
 	}
 }
+
+// A folder's path is quoted, and the decoder's last key then holds quotes.
+// The error still gives the line and never the path or the unknown text.
+func TestWatchWrongTypeInQuotedEntryGivesLine(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`watch = { "/secret-path" = { exclude = "drafts" } }`, "line 1"},
+		{"watch = {\n  \"/a\" = {},\n  \"/secret-path\" = { exclude = 3 },\n}\n", "line 3"},
+	}
+	for _, c := range cases {
+		_, err := ParseGlobal([]byte(c.in))
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "wrong type") {
+			t.Errorf("%q: error = %v, want %q and wrong type", c.in, err, c.want)
+		}
+		if err != nil && (strings.Contains(err.Error(), "secret-path") || strings.Contains(err.Error(), "drafts")) {
+			t.Errorf("%q: error quotes file text: %v", c.in, err)
+		}
+	}
+}
