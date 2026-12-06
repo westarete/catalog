@@ -138,20 +138,29 @@ func (d *Daemon) missingKeys() error {
 	return errors.New(strings.Join(msgs, "; "))
 }
 
-// noKeyError says that keys.toml has no key called name, and which watched
-// folders set name as their key, or that global.toml's top level asks for
-// it if none does. It never includes name, since a person may have pasted
-// the key itself there.
+// noKeyError says that keys.toml has no key called name, and who asks for
+// it: the watched folders that set name as their key, and global.toml if a
+// folder takes name from its top level. It never includes name, since a
+// person may have pasted the key itself there.
 func noKeyError(g settings.Global, name string) error {
-	folders, _ := settings.FoldersAsking(g, name)
+	folders, topLevel := settings.FoldersAsking(g, name)
+	var askers string
 	switch len(folders) {
 	case 0:
 		return errors.New("no key under the name global.toml asks for")
 	case 1:
-		return fmt.Errorf("no key under the name the watched folder %s asks for", folders[0])
+		askers = "the watched folder " + folders[0]
 	default:
-		return fmt.Errorf("no key under the name the watched folders %s ask for", strings.Join(folders, ", "))
+		askers = "the watched folders " + strings.Join(folders, ", ")
 	}
+	if topLevel {
+		return fmt.Errorf("no key under the name global.toml and %s ask for", askers)
+	}
+	verb := "ask"
+	if len(folders) == 1 {
+		verb = "asks"
+	}
+	return fmt.Errorf("no key under the name %s %s for", askers, verb)
 }
 
 // reportConfig journals err as a config error in the settings file at path.

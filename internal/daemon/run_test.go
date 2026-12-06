@@ -639,6 +639,53 @@ func TestRunSeveralMissingKeysJoinInOneError(t *testing.T) {
 	}
 }
 
+// When one folder sets a missing key's name and another takes the same name
+// from the top level, the error names both the folder and global.toml.
+func TestRunMissingKeyAskedByFolderAndTopLevel(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	useKeyedProviders(d)
+	global := "key = \"acme\"\n" + watchWithKeys(a, "acme", b, "")
+	useSettings(t, d, global, `other = "key-other"`)
+
+	step(t, d, start)
+
+	errs := keysErrors(d)
+	if len(errs) != 1 {
+		t.Fatalf("keys.toml errors = %q, want one", errs)
+	}
+	msg := strings.TrimPrefix(errs[0], d.KeysPath+": ")
+	if want := "no key under the name global.toml and the watched folder " + a + " ask for"; msg != want {
+		t.Errorf("error = %q, want %q", msg, want)
+	}
+	if strings.Contains(errs[0], "acme") {
+		t.Errorf("error %q holds the key's name", errs[0])
+	}
+}
+
+func TestNoKeyErrorWording(t *testing.T) {
+	g := settings.Global{Key: "top", Watch: []settings.Folder{
+		{Path: "/s/a", Key: "one"}, {Path: "/s/b", Key: "one"}, {Path: "/s/c"}, {Path: "/s/d", Key: "top"}, {Path: "/s/e", Key: "top"},
+	}}
+	for name, want := range map[string]string{
+		"one": "no key under the name the watched folders /s/a, /s/b ask for",
+		"top": "no key under the name global.toml and the watched folders /s/d, /s/e ask for",
+	} {
+		if got := noKeyError(g, name).Error(); got != want {
+			t.Errorf("noKeyError(%q) = %q, want %q", name, got, want)
+		}
+	}
+	g.Watch = []settings.Folder{{Path: "/s/a", Key: "one"}, {Path: "/s/c"}}
+	for name, want := range map[string]string{
+		"one": "no key under the name the watched folder /s/a asks for",
+		"top": "no key under the name global.toml asks for",
+	} {
+		if got := noKeyError(g, name).Error(); got != want {
+			t.Errorf("noKeyError(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 // Moving a folder to another key takes effect at the next step, and a pause
 // that the old key's provider caused doesn't hold up the new one.
 func TestRunMovesFolderToNewKey(t *testing.T) {
