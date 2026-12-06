@@ -122,13 +122,22 @@ func newDaemon(t *testing.T, watch ...string) (*Daemon, *fakeProvider) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	p := &fakeProvider{fail: map[string]error{}}
-	return &Daemon{
+	d := &Daemon{
 		Global:      g,
 		Store:       s,
-		Provider:    p,
 		JournalPath: filepath.Join(state, "journal.jsonl"),
 		FS:          os.DirFS,
-	}, p
+		keys:        settings.Keys{settings.DefaultKeyName: "key-1"},
+	}
+	setProvider(d, p)
+	return d, p
+}
+
+// setProvider makes every client the daemon builds from now on use p, and
+// drops the clients it built before.
+func setProvider(d *Daemon, p models.Provider) {
+	d.NewProvider = func(string, string) models.Provider { return p }
+	d.clients = nil
 }
 
 func fixedClock(t time.Time) func() time.Time { return func() time.Time { return t } }

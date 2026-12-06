@@ -10,7 +10,8 @@ import (
 	"westarete.com/catalog/internal/model"
 )
 
-// noProvider is why the daemon isn't summarizing when it has no API key.
+// noProvider is why the daemon isn't summarizing when it has no API key for
+// any catalog the last crawl found.
 const noProvider = "no API key loaded from keys.toml"
 
 // Snapshot returns the status Run or Once published last, or a zero Snapshot
@@ -44,9 +45,9 @@ func (d *Daemon) status() (control.Snapshot, error) {
 		PauseReason:  d.pauseReason,
 		Failing:      d.reportedFailures(),
 	}
-	// Before the first crawl, global.toml hasn't been read, so the missing
-	// Provider says nothing yet.
-	if d.Provider == nil && !d.lastCrawl.IsZero() {
+	// Before the first crawl, global.toml hasn't been read, so a missing key
+	// says nothing yet.
+	if !d.lastCrawl.IsZero() && d.noKeyLoaded() {
 		s.PauseReason = noProvider
 	}
 	for _, dir := range d.crawled {
@@ -64,6 +65,15 @@ func (d *Daemon) status() (control.Snapshot, error) {
 		return cmp.Or(strings.Compare(a.Dir, b.Dir), strings.Compare(a.Rel, b.Rel))
 	})
 	return s, nil
+}
+
+// noKeyLoaded reports whether the daemon has no key for any catalog the
+// last crawl found, or, if it found none, no key at all.
+func (d *Daemon) noKeyLoaded() bool {
+	if len(d.crawled) == 0 {
+		return len(d.keys) == 0
+	}
+	return !slices.ContainsFunc(d.crawled, d.hasKey)
 }
 
 // catalogStatus counts the files the last crawl recorded for the catalog in

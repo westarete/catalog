@@ -8,13 +8,16 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"westarete.com/catalog/internal/control"
 	"westarete.com/catalog/internal/journal"
 	"westarete.com/catalog/internal/models"
 	"westarete.com/catalog/internal/profiler"
+	"westarete.com/catalog/internal/settings"
 )
 
 // quiet is how long a file must stay unchanged before Run summarizes it.
@@ -197,14 +200,16 @@ func TestRunPicksUpNewCatalog(t *testing.T) {
 }
 
 // useGlobal makes the daemon reread its settings from a global.toml that
-// watches root and adds extra, and its key from a keys.toml beside it, and
-// has NewProvider record each provider it builds and hand back p.
+// watches root and adds extra, and its keys from a keys.toml beside it, and
+// has NewProvider record each provider it builds and hand back p. The daemon
+// starts with p already built for root's catalog under key-1, so built
+// lists only the providers a change to the settings calls for.
 func useGlobal(t *testing.T, d *Daemon, p *fakeProvider, root, extra string) *[]string {
 	t.Helper()
 	dir := t.TempDir()
 	d.GlobalPath = filepath.Join(dir, "global.toml")
 	d.KeysPath = filepath.Join(dir, "keys.toml")
-	d.apiKey = "key-1"
+	d.clientFor(root)
 	built := &[]string{}
 	d.NewProvider = func(apiKey, model string) models.Provider {
 		*built = append(*built, apiKey+" "+model)
@@ -266,8 +271,8 @@ func TestRunMissingKeyNameIsConfigError(t *testing.T) {
 	step(t, d, start)
 	step(t, d, start.Add(quiet))
 
-	if p.calls() != 0 || d.Provider != nil || len(*built) != 0 {
-		t.Errorf("calls = %d, provider %v, built %v; want none", p.calls(), d.Provider, *built)
+	if p.calls() != 0 || len(d.clients) != 0 || len(*built) != 0 {
+		t.Errorf("calls = %d, clients %v, built %v; want none", p.calls(), d.clients, *built)
 	}
 	errs := d.Snapshot().ConfigErrors
 	if len(errs) != 1 || !strings.HasPrefix(errs[0], d.KeysPath+": ") {
@@ -376,7 +381,7 @@ func TestRunKeepsLastGoodGlobal(t *testing.T) {
 	if strings.Contains(catalog, "b.txt") {
 		t.Errorf("fell back to the defaults:\n%s", catalog)
 	}
-	if d.apiKey != "key-1" || d.Global.Model != "claude-haiku-5-5" {
+	if d.keys[settings.DefaultKeyName] != "key-1" || d.Global.Model != "claude-haiku-5-5" {
 		t.Errorf("global = %+v, want the last good one", d.Global)
 	}
 	events := eventsOfKind(t, d, journal.KindConfigError)
@@ -467,6 +472,239 @@ func TestRunRebuildsProviderWhenKeyOrModelChanges(t *testing.T) {
 	}
 }
 
+// A new model ends a pause at once, as a new key does.
+func TestRunNewModelEndsPause(t *testing.T) {
+	root := t.TempDir()
+	makeCatalog(t, root)
+	writeFile(t, root, "a.md", body("a"))
+	d, p := newDaemon(t, root)
+	built := useGlobal(t, d, p, root, "")
+	p.fail["a"] = apiError(529)
+	step(t, d, start)
+	failedAt := start.Add(quiet)
+	step(t, d, failedAt)
+	delete(p.fail, "a")
+
+	writeGlobal(t, d, root, `model = "claude-other"`)
+	step(t, d, failedAt.Add(10*time.Second))
+
+	if p.calls() != 2 || fmt.Sprint(*built) != "[key-1 claude-other]" {
+		t.Errorf("calls = %d, built %v; want a second call with the new model", p.calls(), *built)
+	}
+}
+
+// keyedProviders has NewProvider build a separate fake provider for each
+// key, so a test can tell which key each request went out under.
+type keyedProviders struct {
+	byKey map[string]*fakeProvider
+	built []string
+}
+
+func useKeyedProviders(d *Daemon) *keyedProviders {
+	k := &keyedProviders{byKey: map[string]*fakeProvider{}}
+	d.NewProvider = func(apiKey, model string) models.Provider {
+		k.built = append(k.built, apiKey+" "+model)
+		return k.provider(apiKey)
+	}
+	return k
+}
+
+// provider returns the fake provider for apiKey, making it if it's new.
+func (k *keyedProviders) provider(apiKey string) *fakeProvider {
+	if k.byKey[apiKey] == nil {
+		k.byKey[apiKey] = &fakeProvider{fail: map[string]error{}}
+	}
+	return k.byKey[apiKey]
+}
+
+// useSettings makes the daemon reread global.toml and keys.toml, written in
+// a new folder with the given text.
+func useSettings(t *testing.T, d *Daemon, global, keys string) {
+	t.Helper()
+	dir := t.TempDir()
+	d.GlobalPath = filepath.Join(dir, "global.toml")
+	d.KeysPath = filepath.Join(dir, "keys.toml")
+	writeSettings(t, d.GlobalPath, global)
+	writeSettings(t, d.KeysPath, keys)
+}
+
+// twoFolders makes catalogs a and b in a new folder, with x.md in a and y.md
+// in b, and returns their paths.
+func twoFolders(t *testing.T) (a, b string) {
+	t.Helper()
+	root := t.TempDir()
+	a, b = filepath.Join(root, "a"), filepath.Join(root, "b")
+	makeCatalog(t, a)
+	makeCatalog(t, b)
+	writeFile(t, a, "x.md", body("x"))
+	writeFile(t, b, "y.md", body("y"))
+	return a, b
+}
+
+// watchWithKeys writes a global.toml watch table that gives each folder in
+// folders the key after it.
+func watchWithKeys(folderKeys ...string) string {
+	var entries []string
+	for i := 0; i+1 < len(folderKeys); i += 2 {
+		entries = append(entries, fmt.Sprintf("%q = { key = %q }", folderKeys[i], folderKeys[i+1]))
+	}
+	return "watch = { " + strings.Join(entries, ", ") + " }"
+}
+
+func TestRunUsesEachFoldersKey(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), "one = \"key-one\"\ntwo = \"key-two\"")
+
+	step(t, d, start)
+	step(t, d, start.Add(quiet))
+
+	built := slices.Sorted(slices.Values(k.built))
+	if want := []string{"key-one claude-haiku-5-5", "key-two claude-haiku-5-5"}; !slices.Equal(built, want) {
+		t.Errorf("built %v, want %v", built, want)
+	}
+	assertNames(t, requestedNames(k.provider("key-one")), "x")
+	assertNames(t, requestedNames(k.provider("key-two")), "y")
+}
+
+// keysErrors returns the config errors for keys.toml.
+func keysErrors(d *Daemon) []string {
+	var out []string
+	for _, e := range d.Snapshot().ConfigErrors {
+		if strings.HasPrefix(e, d.KeysPath+": ") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestRunMissingKeyStopsOnlyItsFolder(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), `one = "key-one"`)
+
+	step(t, d, start)
+	step(t, d, start.Add(quiet))
+
+	assertNames(t, requestedNames(k.provider("key-one")), "x")
+	if fmt.Sprint(k.built) != "[key-one claude-haiku-5-5]" {
+		t.Errorf("built %v, want only key-one's provider", k.built)
+	}
+	if got := entry(t, catalogText(t, b), "y.md"); !strings.Contains(got, "Not summarized yet.") {
+		t.Errorf("y.md entry = %q, want it not summarized", got)
+	}
+	errs := d.Snapshot().ConfigErrors
+	if len(errs) != 1 || len(keysErrors(d)) != 1 {
+		t.Fatalf("config errors = %q, want one for keys.toml", errs)
+	}
+	if !strings.Contains(errs[0], b) || strings.Contains(errs[0], a) || strings.Contains(errs[0], "two") {
+		t.Errorf("config error = %q, want b's path and neither a's path nor the key's name", errs[0])
+	}
+}
+
+func TestRunMissingKeyForFolderNotCreatedYet(t *testing.T) {
+	a, b := twoFolders(t)
+	later := filepath.Join(filepath.Dir(a), "later")
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	useSettings(t, d, watchWithKeys(a, "one", b, "one", later, "two"), `one = "key-one"`)
+
+	step(t, d, start)
+	step(t, d, start.Add(quiet))
+
+	errs := keysErrors(d)
+	if len(errs) != 1 || !strings.Contains(errs[0], later) {
+		t.Errorf("keys.toml errors = %q, want one naming %s", errs, later)
+	}
+	got := requestedNames(k.provider("key-one"))
+	slices.Sort(got)
+	assertNames(t, got, "x", "y")
+}
+
+// Several missing keys give one config error for keys.toml that names
+// every folder asking for one.
+func TestRunSeveralMissingKeysJoinInOneError(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	useKeyedProviders(d)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), `other = "key-other"`)
+
+	step(t, d, start)
+
+	errs := keysErrors(d)
+	if len(errs) != 1 || !strings.Contains(errs[0], a) || !strings.Contains(errs[0], b) {
+		t.Errorf("keys.toml errors = %q, want one naming both folders", errs)
+	}
+}
+
+// Moving a folder to another key takes effect at the next step, and a pause
+// that the old key's provider caused doesn't hold up the new one.
+func TestRunMovesFolderToNewKey(t *testing.T) {
+	a, _ := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	keys := "one = \"key-one\"\ntwo = \"key-two\""
+	useSettings(t, d, watchWithKeys(a, "one"), keys)
+	step(t, d, start)
+	failedAt := start.Add(quiet)
+	step(t, d, failedAt)
+	if got := kinds(t, d, journal.KindPause); len(got) != 1 {
+		t.Fatalf("journal = %v, want a pause", got)
+	}
+
+	writeSettings(t, d.GlobalPath, watchWithKeys(a, "two"))
+	step(t, d, failedAt.Add(10*time.Second))
+
+	assertNames(t, requestedNames(k.provider("key-two")), "x")
+	assertNames(t, requestedNames(k.provider("key-one")), "x")
+	if d.clients[clientKey{"one", "claude-haiku-5-5"}] != nil {
+		t.Error("kept the client for the key no folder uses")
+	}
+}
+
+// A person may paste a key itself into a watched folder's key. The daemon
+// then finds no key by that name and says so without repeating what was
+// pasted.
+func TestRunPastedKeyNameNeverShown(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	useKeyedProviders(d)
+	useSettings(t, d, watchWithKeys(a, "sk-ant-example", b, "one"), `one = "key-one"`)
+
+	step(t, d, start)
+	step(t, d, start.Add(quiet))
+
+	s := d.Snapshot()
+	if len(keysErrors(d)) != 1 {
+		t.Fatalf("config errors = %q, want one for keys.toml", s.ConfigErrors)
+	}
+	for where, text := range map[string]string{
+		"config errors": strings.Join(s.ConfigErrors, "\n"),
+		"the journal":   mustRead(t, d.JournalPath),
+		"status":        control.Format(s, ""),
+	} {
+		if strings.Contains(text, "sk-ant-example") {
+			t.Errorf("the pasted text reached %s:\n%s", where, text)
+		}
+	}
+}
+
+func TestRunUnusedKeyNotKept(t *testing.T) {
+	root := t.TempDir()
+	d, p := newDaemon(t, root)
+	useGlobal(t, d, p, root, "")
+	writeSettings(t, d.KeysPath, "default = \"key-1\"\nspare = \"key-spare\"")
+
+	step(t, d, start)
+
+	if _, ok := d.keys["spare"]; ok || d.keys[settings.DefaultKeyName] != "key-1" {
+		t.Errorf("kept %d keys, want only the default one", len(d.keys))
+	}
+}
+
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -535,7 +773,7 @@ func TestRunStopsWithoutPausingWhenContextEnds(t *testing.T) {
 	step(t, d, start)
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &cancelingProvider{cancel: cancel}
-	d.Provider = c
+	setProvider(d, c)
 
 	if err := d.Run(ctx, fixedClock(start.Add(quiet)), make(chan time.Time)); err != nil {
 		t.Fatalf("Run = %v", err)
@@ -558,10 +796,10 @@ func TestRunStopsSummarizingWhenContextEnds(t *testing.T) {
 	d, p := newDaemon(t, root)
 	step(t, d, start)
 	ctx, cancel := context.WithCancel(context.Background())
-	d.Provider = providerFunc(func(ctx context.Context, req models.Request) (models.Response, error) {
+	setProvider(d, providerFunc(func(ctx context.Context, req models.Request) (models.Response, error) {
 		defer cancel()
 		return p.Complete(ctx, req)
-	})
+	}))
 
 	if err := d.Run(ctx, fixedClock(start.Add(quiet)), make(chan time.Time)); err != nil {
 		t.Fatalf("Run = %v", err)
@@ -671,7 +909,7 @@ func TestRunCrawlsDuringBacklog(t *testing.T) {
 	clock := &fakeTime{now: start.Add(quiet)}
 	tick := make(chan time.Time, 1)
 	var crawlsSeen []int
-	d.Provider = providerFunc(func(ctx context.Context, req models.Request) (models.Response, error) {
+	setProvider(d, providerFunc(func(ctx context.Context, req models.Request) (models.Response, error) {
 		crawlsSeen = append(crawlsSeen, crawls)
 		clock.now = clock.now.Add(20 * time.Second)
 		if len(crawlsSeen) == 2 {
@@ -679,7 +917,7 @@ func TestRunCrawlsDuringBacklog(t *testing.T) {
 			close(tick)
 		}
 		return p.Complete(ctx, req)
-	})
+	}))
 
 	if err := d.Run(context.Background(), clock.clock, tick); err != nil {
 		t.Fatalf("Run = %v", err)
@@ -704,7 +942,7 @@ func TestRunPauseCountsFromTick(t *testing.T) {
 	clock := &fakeTime{now: stepAt}
 	calls := 0
 	tick := make(chan time.Time, 1)
-	d.Provider = providerFunc(func(ctx context.Context, req models.Request) (models.Response, error) {
+	setProvider(d, providerFunc(func(ctx context.Context, req models.Request) (models.Response, error) {
 		calls++
 		clock.now = clock.now.Add(30 * time.Second)
 		if calls == 2 {
@@ -713,7 +951,7 @@ func TestRunPauseCountsFromTick(t *testing.T) {
 			return models.Response{}, apiError(529)
 		}
 		return p.Complete(ctx, req)
-	})
+	}))
 
 	if err := d.Run(context.Background(), clock.clock, tick); err != nil {
 		t.Fatalf("Run = %v", err)

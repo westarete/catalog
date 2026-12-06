@@ -60,6 +60,55 @@ func (r *Resolved) setKeyAndModel(key, model string) {
 	}
 }
 
+// KeysInUse returns the sorted, distinct names of the keys the watched
+// folders in g ask for, each by its own key or the one it takes from a level
+// above. A folder with a relative path asks for nothing, since the crawl
+// skips it. The top level's key is in use only if a folder takes it.
+func KeysInUse(g Global) []string {
+	var names []string
+	for _, f := range g.Watch {
+		if filepath.IsAbs(f.Path) {
+			name, _ := keyNameFor(g, f.Path)
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// FoldersAsking returns the watched folders in g that set the key called
+// name themselves, sorted, and whether any folder takes name from the top
+// level of global.toml. Like KeysInUse, it skips folders with relative
+// paths.
+func FoldersAsking(g Global, name string) (folders []string, topLevel bool) {
+	for _, f := range g.Watch {
+		if !filepath.IsAbs(f.Path) {
+			continue
+		}
+		if f.Key == name {
+			folders = append(folders, f.Path)
+		}
+		if got, fromTop := keyNameFor(g, f.Path); fromTop && got == name {
+			topLevel = true
+		}
+	}
+	slices.Sort(folders)
+	return folders, topLevel
+}
+
+// keyNameFor returns the name of the key for dir: the key of the innermost
+// watched folder containing dir that sets one, or else the top level's, and
+// whether it came from the top level.
+func keyNameFor(g Global, dir string) (name string, fromTopLevel bool) {
+	name, fromTopLevel = g.KeyName(), true
+	for _, f := range Containing(g, dir) {
+		if f.Key != "" {
+			name, fromTopLevel = f.Key, false
+		}
+	}
+	return name, fromTopLevel
+}
+
 // Containing returns the watched folders in g that contain dir, outermost
 // first. A folder with a relative path contains nothing: the crawl reports
 // it as a config error and finds no catalogs in it.

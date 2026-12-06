@@ -95,6 +95,80 @@ func TestResolveNoContainingFolder(t *testing.T) {
 	}
 }
 
+// specExample is the example global.toml from the design.
+const specExample = `
+key = "acme"
+model = "claude-haiku-5-5"
+
+watch = {
+  "/s/acme" = {},
+  "/s/acme/venture" = { key = "venture" },
+  "/s/personal" = { key = "personal" },
+  "/notes" = { key = "personal", exclude = ["**/drafts/**"] },
+}
+`
+
+func TestKeysInUse(t *testing.T) {
+	g, err := ParseGlobal([]byte(specExample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := KeysInUse(g), []string{"acme", "personal", "venture"}; !slices.Equal(got, want) {
+		t.Errorf("KeysInUse = %v, want %v", got, want)
+	}
+	if got := KeysInUse(Global{Key: "acme"}); len(got) != 0 {
+		t.Errorf("KeysInUse with no watched folders = %v, want none", got)
+	}
+}
+
+func TestKeysInUseLeavesOutTopLevelKeyNoFolderTakes(t *testing.T) {
+	g := Global{Key: "acme", Watch: []Folder{{Path: "/s/a", Key: "one"}, {Path: "/s/b", Key: "two"}}}
+	if got, want := KeysInUse(g), []string{"one", "two"}; !slices.Equal(got, want) {
+		t.Errorf("KeysInUse = %v, want %v", got, want)
+	}
+}
+
+// A folder inside another takes its key from the folder around it, not
+// from the top level, and the default name stands in when nothing sets one.
+func TestKeysInUseFollowsEachFoldersChain(t *testing.T) {
+	g := Global{Watch: []Folder{{Path: "/s", Key: "outer"}, {Path: "/s/a"}, {Path: "/t"}, {Path: "rel", Key: "skipped"}}}
+	if got, want := KeysInUse(g), []string{"default", "outer"}; !slices.Equal(got, want) {
+		t.Errorf("KeysInUse = %v, want %v", got, want)
+	}
+}
+
+func TestFoldersAsking(t *testing.T) {
+	g, err := ParseGlobal([]byte(specExample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name     string
+		folders  []string
+		topLevel bool
+	}{
+		{"personal", []string{"/notes", "/s/personal"}, false},
+		{"venture", []string{"/s/acme/venture"}, false},
+		{"acme", nil, true},
+		{"unused", nil, false},
+	} {
+		folders, topLevel := FoldersAsking(g, tt.name)
+		if !slices.Equal(folders, tt.folders) || topLevel != tt.topLevel {
+			t.Errorf("FoldersAsking(%q) = %v, %v; want %v, %v", tt.name, folders, topLevel, tt.folders, tt.topLevel)
+		}
+	}
+}
+
+// A folder that sets the same name as the top level asks for it itself, and
+// a folder with a relative path asks for nothing, since it's never crawled.
+func TestFoldersAskingSetsAndSkips(t *testing.T) {
+	g := Global{Key: "acme", Watch: []Folder{{Path: "/s/b", Key: "acme"}, {Path: "/s/a"}, {Path: "rel", Key: "acme"}}}
+	folders, topLevel := FoldersAsking(g, "acme")
+	if !slices.Equal(folders, []string{"/s/b"}) || !topLevel {
+		t.Errorf("FoldersAsking = %v, %v; want [/s/b], true", folders, topLevel)
+	}
+}
+
 func TestContainingIgnoresSiblingPrefix(t *testing.T) {
 	g := Global{Watch: []Folder{{Path: "/s/a"}}}
 	if got := Containing(g, "/s/ab"); len(got) != 0 {

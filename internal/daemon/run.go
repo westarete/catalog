@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"westarete.com/catalog/internal/journal"
@@ -22,8 +23,9 @@ import (
 // started the step, so a one-minute pause ends on the next tick. A new API key
 // or model ends the pause at once. Run journals a pause when summarizing stops
 // and a resume when the model next answers. Run doesn't stop for any other
-// error: it writes the error to Log and tries again on the next tick. While
-// Provider is nil, Run crawls and publishes listings but doesn't summarize.
+// error: it writes the error to Log and tries again on the next tick. Run
+// crawls and publishes listings for a catalog whose key isn't loaded, but
+// doesn't summarize its files.
 //
 // Run publishes a new Snapshot when it starts, after each crawl, and after
 // each file it summarizes.
@@ -78,13 +80,16 @@ func (d *Daemon) step(ctx context.Context, clock func() time.Time, at time.Time,
 	return time.Time{}, false
 }
 
-// readyToSummarize reports whether a step at at may summarize: there's a
-// Provider and no pause in force. A pause that has passed is ended here, so
-// status stops showing it even if no file is waiting. serviceFailures stays,
-// so the backoff keeps growing if the service fails again, and the next
-// success journals the resume.
+// readyToSummarize reports whether a step at at may summarize: no pause is
+// in force, and at least one crawled catalog has a client. A pause that has
+// passed is ended here, so status stops showing it even if no file is
+// waiting. serviceFailures stays, so the backoff keeps growing if the
+// service fails again, and the next success journals the resume.
 func (d *Daemon) readyToSummarize(at time.Time) bool {
-	if d.Provider == nil || at.Before(d.pausedUntil) {
+	if at.Before(d.pausedUntil) {
+		return false
+	}
+	if !slices.ContainsFunc(d.crawled, func(dir string) bool { return d.clientFor(dir) != nil }) {
 		return false
 	}
 	d.pausedUntil, d.pauseReason = time.Time{}, ""

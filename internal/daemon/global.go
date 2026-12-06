@@ -2,8 +2,11 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"westarete.com/catalog/internal/journal"
@@ -11,14 +14,14 @@ import (
 )
 
 // reloadGlobal rereads global.toml from GlobalPath, if it's set, and then
-// the key it names from keys.toml at KeysPath. If either file can't be read
-// or doesn't parse, it journals the error and keeps what it loaded from that
-// file last; while global.toml fails, it doesn't load keys.toml, but still
-// checks its mode. If either file is world-accessible, it drops the key, so
-// the daemon summarizes nothing until the owner fixes the file's mode. If keys.toml has no key by
-// the name global.toml asks for, it drops the key too and journals that.
-// When the key or the model changes, reloadGlobal builds a new Provider and
-// ends any pause.
+// the keys the watched folders use from keys.toml at KeysPath. If either
+// file can't be read or doesn't parse, it journals the error and keeps what
+// it loaded from that file last; while global.toml fails, it doesn't load
+// keys.toml, but still checks its mode. If either file is world-accessible,
+// it drops every key, so the daemon summarizes nothing until the owner
+// fixes the file's mode. If keys.toml has no key by a name in use, the
+// catalogs that need it get no client, and reloadGlobal journals one error
+// for keys.toml that names the watched folders asking for each missing key.
 func (d *Daemon) reloadGlobal(now time.Time) error {
 	if d.GlobalPath == "" {
 		return nil
@@ -27,20 +30,21 @@ func (d *Daemon) reloadGlobal(now time.Time) error {
 	if err != nil {
 		return d.globalFailed(now, err)
 	}
-	key, keyErr := d.reloadKey(g.KeyName())
-	if key != d.apiKey || g.Model != d.Global.Model {
-		d.useProvider(key, g.Model)
-	}
 	d.Global = g
-	if keyErr != nil {
-		return d.reportConfig(now, d.KeysPath, keyErr)
+	keys, err := d.reloadKeys()
+	d.UseKeys(keys)
+	if err == nil {
+		err = d.missingKeys()
+	}
+	if err != nil {
+		return d.reportConfig(now, d.KeysPath, err)
 	}
 	return nil
 }
 
 // globalFailed journals err, the error from reading global.toml, and keeps
-// the settings loaded last. It drops the key if global.toml or keys.toml is
-// world-accessible.
+// the settings loaded last. It drops every key if global.toml or keys.toml
+// is world-accessible.
 func (d *Daemon) globalFailed(now time.Time, err error) error {
 	errs := []error{d.reportConfig(now, d.GlobalPath, err)}
 	keysErr := keysWorldAccessible(d.KeysPath)
@@ -48,7 +52,7 @@ func (d *Daemon) globalFailed(now time.Time, err error) error {
 		errs = append(errs, d.reportConfig(now, d.KeysPath, keysErr))
 	}
 	if errors.Is(err, settings.ErrWorldAccessible) || keysErr != nil {
-		d.useProvider("", d.Global.Model)
+		d.UseKeys(nil)
 	}
 	return errors.Join(errs...)
 }
@@ -64,39 +68,90 @@ func keysWorldAccessible(path string) error {
 	return nil
 }
 
-// errNoKey never names the key global.toml asks for, since a person may have
-// pasted the key itself there.
-var errNoKey = errors.New("no key under the name global.toml asks for")
-
-// reloadKey returns the key called name in keys.toml at KeysPath. If the
-// file is world-accessible or has no such key, it returns no key. If the
-// file can't be read or doesn't parse, it returns the key loaded last.
-// Either way, it returns the error.
-func (d *Daemon) reloadKey(name string) (string, error) {
+// reloadKeys returns the keys in keys.toml at KeysPath. If the file is
+// world-accessible, it returns none. If the file can't be read or doesn't
+// parse, it returns the keys loaded last. Either way, it returns the error.
+func (d *Daemon) reloadKeys() (settings.Keys, error) {
 	keys, err := readSettingsFile(d.KeysPath, settings.ReadKeysFile)
 	if errors.Is(err, settings.ErrWorldAccessible) {
-		return "", err
+		return nil, err
 	}
 	if err != nil {
-		return d.apiKey, err
+		return d.keys, err
 	}
-	if keys[name] == "" {
-		return "", errNoKey
-	}
-	return keys[name], nil
+	return keys, nil
 }
 
-// useProvider replaces the Provider with one for apiKey and model, or none
-// if apiKey is empty. The pause was for the old provider; a fixed key
+// UseKeys keeps the keys in keys whose names the watched folders in Global
+// use, and forgets the rest; call it after Global changes. It drops each
+// client whose key it no longer keeps or whose key has changed, and each
+// client for a pair of key name and model that no watched folder uses any
+// more, so the next catalog that needs one builds it afresh. Dropping a
+// client ends the pause, which was for the old client: a fixed key
 // shouldn't wait out a backoff of up to 6 hours. A success still journals
 // the resume.
-func (d *Daemon) useProvider(apiKey, model string) {
-	d.apiKey = apiKey
-	d.Provider = nil
-	if apiKey != "" {
-		d.Provider = d.NewProvider(apiKey, model)
+func (d *Daemon) UseKeys(keys settings.Keys) {
+	d.keys = settings.Keys{}
+	for _, name := range settings.KeysInUse(d.Global) {
+		if keys[name] != "" {
+			d.keys[name] = keys[name]
+		}
 	}
-	d.pausedUntil, d.pauseReason = time.Time{}, ""
+	inUse := pairsInUse(d.Global)
+	for k, c := range d.clients {
+		if d.keys[k.keyName] != c.apiKey || !inUse[k] {
+			delete(d.clients, k)
+			d.pausedUntil, d.pauseReason = time.Time{}, ""
+		}
+	}
+}
+
+// pairsInUse returns the pairs of key name and model that the watched
+// folders in g choose. A catalog takes its key and model from the
+// innermost watched folder that contains it, so these are the pairs every
+// crawled catalog uses.
+func pairsInUse(g settings.Global) map[clientKey]bool {
+	pairs := map[clientKey]bool{}
+	for _, f := range g.Watch {
+		if filepath.IsAbs(f.Path) {
+			r := settings.Resolve(g, f.Path, settings.Catalog{})
+			pairs[clientKey{r.KeyName, r.Model}] = true
+		}
+	}
+	return pairs
+}
+
+// missingKeys returns one error for every key in use that keys.toml
+// doesn't have, or nil if it has them all.
+func (d *Daemon) missingKeys() error {
+	var msgs []string
+	for _, name := range settings.KeysInUse(d.Global) {
+		if d.keys[name] == "" {
+			msgs = append(msgs, noKeyError(d.Global, name).Error())
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	// Sorted by text, not by name, so the order says nothing about names.
+	slices.Sort(msgs)
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+// noKeyError says that keys.toml has no key called name, and which watched
+// folders set name as their key, or that global.toml's top level asks for
+// it if none does. It never includes name, since a person may have pasted
+// the key itself there.
+func noKeyError(g settings.Global, name string) error {
+	folders, _ := settings.FoldersAsking(g, name)
+	switch len(folders) {
+	case 0:
+		return errors.New("no key under the name global.toml asks for")
+	case 1:
+		return fmt.Errorf("no key under the name the watched folder %s asks for", folders[0])
+	default:
+		return fmt.Errorf("no key under the name the watched folders %s ask for", strings.Join(folders, ", "))
+	}
 }
 
 // reportConfig journals err as a config error in the settings file at path.

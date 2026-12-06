@@ -162,7 +162,7 @@ func runOnce(ctx context.Context, folder string, stdout io.Writer) error {
 	}
 	defer func() { _ = d.Store.Close() }()
 	d.Global = g
-	d.Provider = models.NewAnthropic(key, g.Model)
+	d.UseKeys(settings.Keys{g.KeyName(): key})
 	err = d.Once(ctx, time.Now)
 	s := d.Snapshot()
 	_, _ = fmt.Fprint(stdout, control.Format(s, version))

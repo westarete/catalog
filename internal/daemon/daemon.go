@@ -25,22 +25,19 @@ import (
 // goroutine may use a Daemon at a time, except that any goroutine may call
 // Snapshot.
 type Daemon struct {
-	Global settings.Global
-	Store  *store.Store
-	// Provider summarizes files. While it's nil, Run doesn't summarize.
-	Provider    models.Provider
+	Global      settings.Global
+	Store       *store.Store
 	JournalPath string
 	// FS opens a folder for reading, given its absolute path.
 	FS func(dir string) fs.FS
 	// GlobalPath, if set, names the global.toml that each crawl rereads
 	// first, so edits take effect without a restart.
 	GlobalPath string
-	// KeysPath names the keys.toml that each crawl rereads the API key from,
-	// after global.toml. It must be set if GlobalPath is.
+	// KeysPath names the keys.toml that each crawl rereads the API keys
+	// from, after global.toml. It must be set if GlobalPath is.
 	KeysPath string
-	// NewProvider builds a new Provider when a reread global.toml or
-	// keys.toml changes the API key or the model. It must be set if
-	// GlobalPath is.
+	// NewProvider builds the Provider for a pair of API key and model the
+	// first time a catalog needs it, and again when the key changes.
 	NewProvider func(apiKey, model string) models.Provider
 	// Log receives the errors Run can't journal or act on, such as a failed
 	// Store. If it's nil, Run drops them.
@@ -48,9 +45,13 @@ type Daemon struct {
 	// Version is the program's build version, which status reports.
 	Version string
 
-	// apiKey is the key the Provider was built with, from keys.toml. It
-	// stays in memory only: no journal entry, error, or status line holds it.
-	apiKey string
+	// keys holds the API keys from keys.toml whose names the watched folders
+	// use, and no others. They stay in memory only: no journal entry, error,
+	// or status line holds a key or its name.
+	keys settings.Keys
+	// clients holds a client for each pair of key name and model that a
+	// catalog has needed since its key last changed.
+	clients map[clientKey]*client
 
 	// crawled lists the catalogs the last crawl recorded, which are the
 	// catalogs Work summarizes files in.
@@ -87,6 +88,19 @@ type Daemon struct {
 }
 
 type fileKey struct{ dir, rel string }
+
+// clientKey identifies a client by the name of its key in keys.toml and its
+// model.
+type clientKey struct{ keyName, model string }
+
+// client summarizes files for the catalogs whose settings choose its key and
+// model.
+type client struct {
+	provider models.Provider
+	// apiKey is the key provider was built with, so UseKeys can tell when
+	// keys.toml changes it.
+	apiKey string
+}
 
 type problemKey struct{ kind, dir, rel string }
 
@@ -142,6 +156,33 @@ func (d *Daemon) settingsFor(dir string) settings.Resolved {
 // follows the model its settings choose.
 func (d *Daemon) recipeFor(dir string) model.Recipe {
 	return profiler.Recipe(d.settingsFor(dir).Model)
+}
+
+// clientFor returns the client for the key and model that the settings of
+// the catalog in dir choose, building it with NewProvider the first time.
+// It returns nil if no key by that name is loaded.
+func (d *Daemon) clientFor(dir string) *client {
+	r := d.settingsFor(dir)
+	apiKey := d.keys[r.KeyName]
+	if apiKey == "" {
+		return nil
+	}
+	k := clientKey{r.KeyName, r.Model}
+	if c := d.clients[k]; c != nil {
+		return c
+	}
+	if d.clients == nil {
+		d.clients = map[clientKey]*client{}
+	}
+	c := &client{provider: d.NewProvider(apiKey, r.Model), apiKey: apiKey}
+	d.clients[k] = c
+	return c
+}
+
+// hasKey reports whether a key is loaded for the catalog in dir, so that
+// clientFor would give it a client.
+func (d *Daemon) hasKey(dir string) bool {
+	return d.keys[d.settingsFor(dir).KeyName] != ""
 }
 
 // report journals a problem unless the same kind of problem with the same

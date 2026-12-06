@@ -285,7 +285,7 @@ func TestRunWithoutAPIKey(t *testing.T) {
 	d, p := newDaemon(t, root)
 	useGlobal(t, d, p, root, "")
 	writeSettings(t, d.KeysPath, `other = "key-1"`)
-	d.Global, d.Provider, d.apiKey = noGlobal(), nil, ""
+	d.Global, d.keys, d.clients = noGlobal(), nil, nil
 
 	step(t, d, start)
 	step(t, d, start.Add(quiet))
@@ -326,8 +326,8 @@ func TestRunStopsWhenKeyRemoved(t *testing.T) {
 
 	step(t, d, start.Add(quiet))
 
-	if p.calls() != 0 || d.Provider != nil {
-		t.Errorf("calls = %d, provider %v; want none", p.calls(), d.Provider)
+	if p.calls() != 0 || len(d.clients) != 0 {
+		t.Errorf("calls = %d, clients %v; want none", p.calls(), d.clients)
 	}
 }
 
@@ -342,7 +342,7 @@ func TestRunWithoutGlobal(t *testing.T) {
 	if err := os.Remove(d.GlobalPath); err != nil {
 		t.Fatal(err)
 	}
-	d.Global, d.Provider, d.apiKey = noGlobal(), nil, ""
+	d.Global, d.keys, d.clients = noGlobal(), nil, nil
 
 	step(t, d, start)
 
@@ -363,6 +363,18 @@ func TestRunWithoutGlobal(t *testing.T) {
 	}
 }
 
+// A daemon with a key loaded doesn't blame a missing key before it finds a
+// catalog.
+func TestRunWithKeyAndNoCatalogYet(t *testing.T) {
+	d, _ := newDaemon(t, t.TempDir())
+
+	step(t, d, start)
+
+	if s := d.Snapshot(); s.PauseReason != "" {
+		t.Errorf("pause reason = %q, want none", s.PauseReason)
+	}
+}
+
 // noGlobal is the daemon's settings before any global.toml has loaded.
 func noGlobal() settings.Global { return settings.Global{} }
 
@@ -380,7 +392,7 @@ func TestSnapshotBeforeRun(t *testing.T) {
 func TestRunPublishesStartAtOnce(t *testing.T) {
 	root := t.TempDir()
 	d, _ := newDaemon(t, root)
-	d.Provider = nil
+	d.keys = nil
 	var seen control.Snapshot
 	fsys := d.FS
 	d.FS = func(dir string) fs.FS {
@@ -475,8 +487,8 @@ func TestRunStopsWhileGlobalIsWorldAccessible(t *testing.T) {
 	if p.calls() != 0 {
 		t.Errorf("calls while global.toml is open = %d, want 0", p.calls())
 	}
-	if d.apiKey != "" {
-		t.Errorf("kept the key %q while global.toml is open", d.apiKey)
+	if len(d.keys) != 0 || len(d.clients) != 0 {
+		t.Errorf("kept %d keys and %d clients while global.toml is open", len(d.keys), len(d.clients))
 	}
 	s := d.Snapshot()
 	if len(s.ConfigErrors) != 1 || !strings.Contains(s.ConfigErrors[0], "world-accessible") {
@@ -514,11 +526,11 @@ func TestRunStopsWhileKeysIsWorldAccessible(t *testing.T) {
 	step(t, d, start)
 	step(t, d, start.Add(quiet))
 
-	if p.calls() != 0 || d.Provider != nil {
-		t.Errorf("calls while keys.toml is open = %d, provider %v; want none", p.calls(), d.Provider)
+	if p.calls() != 0 || len(d.clients) != 0 {
+		t.Errorf("calls while keys.toml is open = %d, clients %v; want none", p.calls(), d.clients)
 	}
-	if d.apiKey != "" {
-		t.Errorf("kept the key %q while keys.toml is open", d.apiKey)
+	if len(d.keys) != 0 {
+		t.Errorf("kept %d keys while keys.toml is open", len(d.keys))
 	}
 	s := d.Snapshot()
 	if len(s.ConfigErrors) != 1 || !strings.HasPrefix(s.ConfigErrors[0], d.KeysPath+": world-accessible") {
@@ -557,8 +569,8 @@ func TestKeysWorldAccessibleWhileGlobalFails(t *testing.T) {
 	step(t, d, start)
 	step(t, d, start.Add(quiet))
 
-	if p.calls() != 0 || d.Provider != nil || d.apiKey != "" {
-		t.Errorf("calls = %d, provider %v, key %q; want none", p.calls(), d.Provider, d.apiKey)
+	if p.calls() != 0 || len(d.clients) != 0 || len(d.keys) != 0 {
+		t.Errorf("calls = %d, clients %v, keys %d; want none", p.calls(), d.clients, len(d.keys))
 	}
 	s := d.Snapshot()
 	var keysErrs int

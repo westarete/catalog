@@ -22,7 +22,8 @@ import (
 // Work summarizes the file the planner puts first among the catalogs the last
 // crawl recorded, and publishes that file's catalog. It reports whether it
 // did anything. A file that changed or went away since the crawl is left for
-// the next crawl, and Work moves on to the next file.
+// the next crawl, and Work moves on to the next file. So does a file whose
+// catalog has no client because its key isn't loaded.
 //
 // When the model rejects the file, Work records a failure, so the file waits
 // before it's tried again, and journals it. When the service fails, Work
@@ -36,9 +37,13 @@ func (d *Daemon) Work(ctx context.Context, now time.Time, ignoreQuiet bool) (did
 		return false, err
 	}
 	for _, c := range planner.Plan(cs, now) {
+		cl := d.clientFor(c.Dir)
+		if cl == nil {
+			continue
+		}
 		data, ok := d.readUnchanged(c)
 		if ok {
-			return d.summarize(ctx, now, c, d.storeRecipe(cs, c), data)
+			return d.summarize(ctx, now, cl, c, d.storeRecipe(cs, c), data)
 		}
 	}
 	return false, nil
@@ -147,8 +152,9 @@ func readAndHash(folder fs.FS, rel string, keep int64) ([]byte, model.Hash, erro
 	return data, model.Hash(hex.EncodeToString(h.Sum(nil))), nil
 }
 
-// summarize profiles one file and stores, journals, and publishes the result.
-func (d *Daemon) summarize(ctx context.Context, now time.Time, c planner.Candidate, recipe model.Recipe, data []byte) (bool, error) {
+// summarize profiles one file with cl and stores, journals, and publishes
+// the result.
+func (d *Daemon) summarize(ctx context.Context, now time.Time, cl *client, c planner.Candidate, recipe model.Recipe, data []byte) (bool, error) {
 	files, err := d.Store.Files(c.Dir)
 	if err != nil {
 		return false, err
@@ -158,7 +164,7 @@ func (d *Daemon) summarize(ctx context.Context, now time.Time, c planner.Candida
 		return false, err
 	}
 	began := time.Now()
-	text, resp, err := profiler.Profile(ctx, d.Provider, c.Rel, reader.Read(c.Rel, data), neighbors(summaries))
+	text, resp, err := profiler.Profile(ctx, cl.provider, c.Rel, reader.Read(c.Rel, data), neighbors(summaries))
 	path := filepath.Join(c.Dir, c.Rel)
 	if err != nil {
 		if models.Classify(err) == models.ServiceProblem {
