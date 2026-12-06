@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -70,17 +71,6 @@ type Daemon struct {
 	// that persists from one crawl to the next is journaled only once.
 	reported, carried map[problemKey]problem
 
-	// rejected holds the different files the model has rejected since it
-	// last wrote a summary; see suspectService.
-	rejected map[fileKey]bool
-
-	// serviceFailures counts the service problems in a row; Run doesn't
-	// summarize until pausedUntil. pauseReason is the latest problem's
-	// error, until the service answers again or the provider changes.
-	serviceFailures int
-	pausedUntil     time.Time
-	pauseReason     string
-
 	// started is when Run started, and lastCrawl when the last crawl began.
 	started, lastCrawl time.Time
 	// snapshot is the status Run published last, for Snapshot.
@@ -93,13 +83,37 @@ type fileKey struct{ dir, rel string }
 // model.
 type clientKey struct{ keyName, model string }
 
+// clientKeyOf returns the key name and model that settings r choose.
+func clientKeyOf(r settings.Resolved) clientKey {
+	return clientKey{r.KeyName, r.Model}
+}
+
 // client summarizes files for the catalogs whose settings choose its key and
-// model.
+// model. Each client pauses on its own, so a problem with one key's account
+// stops only the catalogs that use it.
 type client struct {
+	key      clientKey
 	provider models.Provider
 	// apiKey is the key provider was built with, so UseKeys can tell when
 	// keys.toml changes it.
 	apiKey string
+
+	// rejected holds the different files the model has rejected since it
+	// last wrote a summary for this client; see suspectService.
+	rejected map[fileKey]bool
+
+	// failures counts the service problems in a row; Run doesn't summarize
+	// with the client until pausedUntil. pauseReason is the latest
+	// problem's error. Both are zero when the client isn't paused.
+	failures    int
+	pausedUntil time.Time
+	pauseReason string
+}
+
+// paused reports whether Run must not summarize with c yet. Run ends a
+// pause at the first step after it has passed (see readyToSummarize).
+func (c *client) paused() bool {
+	return !c.pausedUntil.IsZero()
 }
 
 type problemKey struct{ kind, dir, rel string }
@@ -167,22 +181,29 @@ func (d *Daemon) clientFor(dir string) *client {
 	if apiKey == "" {
 		return nil
 	}
-	k := clientKey{r.KeyName, r.Model}
+	k := clientKeyOf(r)
 	if c := d.clients[k]; c != nil {
 		return c
 	}
 	if d.clients == nil {
 		d.clients = map[clientKey]*client{}
 	}
-	c := &client{provider: d.NewProvider(apiKey, r.Model), apiKey: apiKey}
+	c := &client{key: k, provider: d.NewProvider(apiKey, r.Model), apiKey: apiKey}
 	d.clients[k] = c
 	return c
 }
 
-// hasKey reports whether a key is loaded for the catalog in dir, so that
-// clientFor would give it a client.
-func (d *Daemon) hasKey(dir string) bool {
-	return d.keys[d.settingsFor(dir).KeyName] != ""
+// foldersServedBy returns the sorted, distinct watched folders that own the
+// crawled catalogs whose settings choose the key and model in k.
+func (d *Daemon) foldersServedBy(k clientKey) []string {
+	var folders []string
+	for _, dir := range d.crawled {
+		if r := d.settingsFor(dir); clientKeyOf(r) == k {
+			folders = append(folders, r.Owner)
+		}
+	}
+	slices.Sort(folders)
+	return slices.Compact(folders)
 }
 
 // report journals a problem unless the same kind of problem with the same

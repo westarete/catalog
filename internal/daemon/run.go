@@ -17,12 +17,14 @@ import (
 // starts the next step as soon as the current file is done, so a long backlog
 // doesn't hold up crawling.
 //
-// After the service fails, Run stops summarizing for a while, starting at a
-// minute and doubling each time the service fails again, but it goes on
-// crawling and publishing listings. The pause counts from the tick that
-// started the step, so a one-minute pause ends on the next tick. A new API key
-// or model ends the pause at once. Run journals a pause when summarizing stops
-// and a resume when the model next answers. Run doesn't stop for any other
+// After the service fails, Run stops summarizing with that client for a
+// while, starting at a minute and doubling each time the service fails again
+// for it, but it goes on crawling, publishing listings, and summarizing with
+// other clients. The pause counts from the tick that started the step, so a
+// one-minute pause ends on the next tick. A new API key or model ends the
+// pause at once. Run journals a pause when summarizing with a client stops
+// and a resume when its model next answers, one event for each watched folder
+// whose catalogs the client serves. Run doesn't stop for any other
 // error: it writes the error to Log and tries again on the next tick. Run
 // crawls and publishes listings for a catalog whose key isn't loaded, but
 // doesn't summarize its files.
@@ -55,8 +57,8 @@ func nextTick(ctx context.Context, tick <-chan time.Time) (time.Time, bool) {
 	}
 }
 
-// step crawls, then summarizes files until none is waiting, unless
-// summarizing is paused. at is the time of the tick that started the step. If
+// step crawls, then summarizes files until no file with a client that isn't
+// paused is waiting. at is the time of the tick that started the step. If
 // a tick arrives while step summarizes, step stops after the current file and
 // returns that tick's time and true.
 func (d *Daemon) step(ctx context.Context, clock func() time.Time, at time.Time, tick <-chan time.Time) (time.Time, bool) {
@@ -80,66 +82,81 @@ func (d *Daemon) step(ctx context.Context, clock func() time.Time, at time.Time,
 	return time.Time{}, false
 }
 
-// readyToSummarize reports whether a step at at may summarize: no pause is
-// in force, and at least one crawled catalog has a client. A pause that has
-// passed is ended here, so status stops showing it even if no file is
-// waiting. serviceFailures stays, so the backoff keeps growing if the
-// service fails again, and the next success journals the resume.
+// readyToSummarize reports whether a step at at may summarize: at least one
+// crawled catalog has a client that isn't paused. It first ends each pause
+// that has passed, so status stops showing it even if no file is waiting.
+// The client's failures stay, so its backoff keeps growing if the service
+// fails again, and its next success journals the resume.
 func (d *Daemon) readyToSummarize(at time.Time) bool {
-	if at.Before(d.pausedUntil) {
-		return false
+	for _, c := range d.clients {
+		if c.paused() && !at.Before(c.pausedUntil) {
+			c.pausedUntil, c.pauseReason = time.Time{}, ""
+		}
 	}
-	if !slices.ContainsFunc(d.crawled, func(dir string) bool { return d.clientFor(dir) != nil }) {
-		return false
-	}
-	d.pausedUntil, d.pauseReason = time.Time{}, ""
-	return true
+	return slices.ContainsFunc(d.crawled, func(dir string) bool {
+		c := d.clientFor(dir)
+		return c != nil && !c.paused()
+	})
 }
 
-// summarizeNext summarizes the next waiting file, then pauses, resumes, or
-// logs an error as the outcome requires, and publishes the status. It
-// reports whether to go on to the next file.
+// summarizeNext summarizes the next waiting file, then pauses or resumes its
+// client, or logs an error, as the outcome requires, and publishes the
+// status. It reports whether to go on to the next file: after a pause, the
+// next file may have another client.
 func (d *Daemon) summarizeNext(ctx context.Context, now, at time.Time) bool {
 	defer func() { d.logError(d.publishStatus()) }()
-	did, err := d.Work(ctx, now, false)
+	cl, did, err := d.work(ctx, now, false)
 	var service *serviceError
 	switch {
 	case errors.As(err, &service):
 		// A request cut short by shutdown says nothing about the service.
-		if ctx.Err() == nil {
-			d.pause(now, at, err)
+		if ctx.Err() != nil {
+			return false
 		}
-		return false
+		d.pause(now, at, service)
+		return true
 	case err != nil:
 		d.logError(err)
 		return false
 	case !did:
 		return false
 	}
-	d.resume(now)
+	d.resume(now, cl)
 	return true
 }
 
-// pause stops summarizing until the backoff for the service problems so far
-// has passed, counting from at, the tick that started the step. It journals
-// only the first problem in a row, at now.
-func (d *Daemon) pause(now, at time.Time, cause error) {
-	d.serviceFailures++
-	d.pausedUntil = at.Add(planner.Backoff(d.serviceFailures))
-	d.pauseReason = cause.Error()
-	if d.serviceFailures == 1 {
-		d.logError(journal.Append(d.JournalPath, journal.Event{Time: now, Kind: journal.KindPause, Error: cause.Error()}))
+// pause stops summarizing with the client that failed until the backoff for
+// its service problems so far has passed, counting from at, the tick that
+// started the step. It journals only the first problem in a row, at now.
+// The client is still in clients: only a crawl drops one, and none runs
+// between work and pause.
+func (d *Daemon) pause(now, at time.Time, cause *serviceError) {
+	cl := d.clients[cause.client]
+	cl.failures++
+	cl.pausedUntil = at.Add(planner.Backoff(cl.failures))
+	cl.pauseReason = cause.Error()
+	if cl.failures == 1 {
+		d.journalFolders(journal.Event{Time: now, Kind: journal.KindPause, Error: cause.Error()}, cl.key)
 	}
 }
 
-// resume ends a run of service problems, journaling it if there was one.
-func (d *Daemon) resume(now time.Time) {
-	if d.serviceFailures == 0 {
+// resume ends cl's run of service problems, journaling it if there was one.
+func (d *Daemon) resume(now time.Time, cl *client) {
+	if cl.failures == 0 {
 		return
 	}
-	d.serviceFailures = 0
-	d.pausedUntil, d.pauseReason = time.Time{}, ""
-	d.logError(journal.Append(d.JournalPath, journal.Event{Time: now, Kind: journal.KindResume}))
+	cl.failures = 0
+	cl.pausedUntil, cl.pauseReason = time.Time{}, ""
+	d.journalFolders(journal.Event{Time: now, Kind: journal.KindResume}, cl.key)
+}
+
+// journalFolders journals e once for each watched folder whose catalogs
+// the client for k serves, with Dir set to the folder.
+func (d *Daemon) journalFolders(e journal.Event, k clientKey) {
+	for _, folder := range d.foldersServedBy(k) {
+		e.Dir = folder
+		d.logError(journal.Append(d.JournalPath, e))
+	}
 }
 
 func (d *Daemon) logError(err error) {

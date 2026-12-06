@@ -25,14 +25,21 @@ type Snapshot struct {
 	// ConfigErrors holds one line for each config file that didn't load,
 	// naming the file or the catalog's folder, then the error.
 	ConfigErrors []string
-	// PauseReason says why the daemon isn't summarizing, if it isn't. When
-	// it's waiting out a service problem, PausedUntil says until when; when
-	// it can't summarize until someone fixes global.toml, PausedUntil is
-	// zero.
-	PausedUntil time.Time
-	PauseReason string
-	Catalogs    []CatalogStatus
-	Failing     []FailingFile
+	// Pauses holds one Pause for each watched folder whose catalogs the
+	// daemon isn't summarizing, sorted by folder.
+	Pauses   []Pause
+	Catalogs []CatalogStatus
+	Failing  []FailingFile
+}
+
+// Pause says why the daemon isn't summarizing the catalogs in the watched
+// folder Folder. When it's waiting out a service problem, Until says until
+// when; when it can't summarize until someone fixes a settings file, Until
+// is zero.
+type Pause struct {
+	Folder string
+	Until  time.Time
+	Reason string
 }
 
 // CatalogStatus counts the files in the catalog in Dir. Every file is either

@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"cmp"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -10,9 +12,9 @@ import (
 	"westarete.com/catalog/internal/model"
 )
 
-// noProvider is why the daemon isn't summarizing when it has no API key for
-// any catalog the last crawl found.
-const noProvider = "no API key loaded from keys.toml"
+// noKeyLoaded is why the daemon isn't summarizing the catalogs in a watched
+// folder whose key keys.toml doesn't have.
+const noKeyLoaded = "no API key loaded from keys.toml"
 
 // Snapshot returns the status Run or Once published last, or a zero Snapshot
 // before either starts. Any goroutine may call it.
@@ -41,14 +43,8 @@ func (d *Daemon) status() (control.Snapshot, error) {
 		Started:      d.started,
 		LastCrawl:    d.lastCrawl,
 		ConfigErrors: d.configErrorLines(),
-		PausedUntil:  d.pausedUntil,
-		PauseReason:  d.pauseReason,
+		Pauses:       d.pauses(),
 		Failing:      d.reportedFailures(),
-	}
-	// Before the first crawl, global.toml hasn't been read, so a missing key
-	// says nothing yet.
-	if !d.lastCrawl.IsZero() && d.noKeyLoaded() {
-		s.PauseReason = noProvider
 	}
 	for _, dir := range d.crawled {
 		c, failing, err := d.catalogStatus(dir)
@@ -67,13 +63,49 @@ func (d *Daemon) status() (control.Snapshot, error) {
 	return s, nil
 }
 
-// noKeyLoaded reports whether the daemon has no key for any catalog the
-// last crawl found, or, if it found none, no key at all.
-func (d *Daemon) noKeyLoaded() bool {
-	if len(d.crawled) == 0 {
-		return len(d.keys) == 0
+// pauses returns a Pause for each watched folder that owns a crawled
+// catalog the daemon isn't summarizing, because no key is loaded for it or
+// its client is paused, sorted by folder. A watched folder's catalogs share
+// its key and model, so each folder gets at most one. If the crawl found no
+// catalog and no key is loaded at all, there's no catalog to give a reason
+// for, so each watched folder gets the missing key's.
+func (d *Daemon) pauses() []control.Pause {
+	// Before the first crawl, global.toml hasn't been read, so a missing key
+	// says nothing yet.
+	if d.lastCrawl.IsZero() {
+		return nil
 	}
-	return !slices.ContainsFunc(d.crawled, d.hasKey)
+	if len(d.crawled) == 0 {
+		return d.noKeyAnywhere()
+	}
+	byFolder := map[string]control.Pause{}
+	for _, dir := range d.crawled {
+		r := d.settingsFor(dir)
+		if d.keys[r.KeyName] == "" {
+			byFolder[r.Owner] = control.Pause{Folder: r.Owner, Reason: noKeyLoaded}
+		} else if c := d.clients[clientKeyOf(r)]; c != nil && c.paused() {
+			byFolder[r.Owner] = control.Pause{Folder: r.Owner, Until: c.pausedUntil, Reason: c.pauseReason}
+		}
+	}
+	return slices.SortedFunc(maps.Values(byFolder), func(a, b control.Pause) int {
+		return strings.Compare(a.Folder, b.Folder)
+	})
+}
+
+// noKeyAnywhere returns a Pause for each watched folder if no key is loaded
+// at all, and none otherwise.
+func (d *Daemon) noKeyAnywhere() []control.Pause {
+	if len(d.keys) != 0 {
+		return nil
+	}
+	var ps []control.Pause
+	for _, f := range d.Global.Watch {
+		if filepath.IsAbs(f.Path) {
+			ps = append(ps, control.Pause{Folder: f.Path, Reason: noKeyLoaded})
+		}
+	}
+	slices.SortFunc(ps, func(a, b control.Pause) int { return strings.Compare(a.Folder, b.Folder) })
+	return ps
 }
 
 // catalogStatus counts the files the last crawl recorded for the catalog in

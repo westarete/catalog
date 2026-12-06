@@ -86,10 +86,11 @@ func (d *Daemon) reloadKeys() (settings.Keys, error) {
 // use, and forgets the rest; call it after Global changes. It drops each
 // client whose key it no longer keeps or whose key has changed, and each
 // client for a pair of key name and model that no watched folder uses any
-// more, so the next catalog that needs one builds it afresh. Dropping a
-// client ends the pause, which was for the old client: a fixed key
-// shouldn't wait out a backoff of up to 6 hours. A success still journals
-// the resume.
+// more, so the next catalog that needs one builds it afresh. A dropped
+// client's pause goes with it, so a fixed key doesn't wait out a backoff of
+// up to 6 hours, and a folder moved to another key doesn't wait out the old
+// key's. The new client starts unpaused, so its first success journals no
+// resume.
 func (d *Daemon) UseKeys(keys settings.Keys) {
 	d.keys = settings.Keys{}
 	for _, name := range settings.KeysInUse(d.Global) {
@@ -101,7 +102,6 @@ func (d *Daemon) UseKeys(keys settings.Keys) {
 	for k, c := range d.clients {
 		if d.keys[k.keyName] != c.apiKey || !inUse[k] {
 			delete(d.clients, k)
-			d.pausedUntil, d.pauseReason = time.Time{}, ""
 		}
 	}
 }
@@ -114,8 +114,7 @@ func pairsInUse(g settings.Global) map[clientKey]bool {
 	pairs := map[clientKey]bool{}
 	for _, f := range g.Watch {
 		if filepath.IsAbs(f.Path) {
-			r := settings.Resolve(g, f.Path, settings.Catalog{})
-			pairs[clientKey{r.KeyName, r.Model}] = true
+			pairs[clientKeyOf(settings.Resolve(g, f.Path, settings.Catalog{}))] = true
 		}
 	}
 	return pairs

@@ -23,30 +23,39 @@ import (
 // crawl recorded, and publishes that file's catalog. It reports whether it
 // did anything. A file that changed or went away since the crawl is left for
 // the next crawl, and Work moves on to the next file. So does a file whose
-// catalog has no client because its key isn't loaded.
+// catalog has no client because its key isn't loaded, and one whose client
+// is paused.
 //
 // When the model rejects the file, Work records a failure, so the file waits
 // before it's tried again, and journals it. When the service fails, Work
-// returns the error and charges no file; the model rejecting several
-// different files in a row counts as the service failing (see
-// suspectService). With ignoreQuiet, files that changed
-// recently are summarized without waiting for them to settle.
+// returns a *serviceError and charges no file; the model rejecting several
+// different files in a row with one client counts as the service failing
+// (see suspectService). With ignoreQuiet, files that changed recently are
+// summarized without waiting for them to settle.
 func (d *Daemon) Work(ctx context.Context, now time.Time, ignoreQuiet bool) (did bool, err error) {
+	_, did, err = d.work(ctx, now, ignoreQuiet)
+	return did, err
+}
+
+// work does what Work does, and also returns the client it sent the file
+// with, if any.
+func (d *Daemon) work(ctx context.Context, now time.Time, ignoreQuiet bool) (*client, bool, error) {
 	cs, err := d.candidates(ignoreQuiet)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	for _, c := range planner.Plan(cs, now) {
 		cl := d.clientFor(c.Dir)
-		if cl == nil {
+		if cl == nil || cl.paused() {
 			continue
 		}
 		data, ok := d.readUnchanged(c)
 		if ok {
-			return d.summarize(ctx, now, cl, c, d.storeRecipe(cs, c), data)
+			did, err := d.summarize(ctx, now, cl, c, d.storeRecipe(cs, c), data)
+			return cl, did, err
 		}
 	}
-	return false, nil
+	return nil, false, nil
 }
 
 // candidates describes every file in the crawled catalogs for the planner.
@@ -168,14 +177,14 @@ func (d *Daemon) summarize(ctx context.Context, now time.Time, cl *client, c pla
 	path := filepath.Join(c.Dir, c.Rel)
 	if err != nil {
 		if models.Classify(err) == models.ServiceProblem {
-			return false, &serviceError{fmt.Errorf("summarize %s: %w", path, err)}
+			return false, &serviceError{fmt.Errorf("summarize %s: %w", path, err), cl.key}
 		}
-		if d.suspectService(c) {
-			return false, &serviceError{fmt.Errorf("summarize %s: %d files rejected in a row, as when the account reaches a spend limit: %w", path, rejectionsInARow, err)}
+		if cl.suspectService(c) {
+			return false, &serviceError{fmt.Errorf("summarize %s: %d files rejected in a row, as when the account reaches a spend limit: %w", path, rejectionsInARow, err), cl.key}
 		}
 		return true, d.recordFailure(now, c, err)
 	}
-	d.rejected = nil
+	cl.rejected = nil
 	return true, d.recordSummary(now, c, recipe, text, resp, time.Since(began))
 }
 
@@ -195,27 +204,33 @@ func (d *Daemon) storeRecipe(cs []planner.Candidate, c planner.Candidate) model.
 // row before the daemon blames the service instead.
 const rejectionsInARow = 3
 
-// suspectService notes that the model rejected c's file and reports whether
-// that makes rejectionsInARow different files with no summary between them.
-// The API rejects every request with a 400 once the account reaches a spend
-// limit, just as it rejects a bad file, so a run of rejections more likely
-// means the service. The count then starts again, so a file the model keeps
-// rejecting is charged after the pause and can't hold up the others for good.
-func (d *Daemon) suspectService(c planner.Candidate) bool {
-	if d.rejected == nil {
-		d.rejected = map[fileKey]bool{}
+// suspectService notes that the model rejected c's file with cl and reports
+// whether that makes rejectionsInARow different files with no summary from
+// cl between them. The API rejects every request with a 400 once the
+// account reaches a spend limit, just as it rejects a bad file, so a run of
+// rejections more likely means the service. Each client counts its own,
+// since each key belongs to its own account. The count then starts again, so
+// a file the model keeps rejecting is charged after the pause and can't hold
+// up the others for good.
+func (cl *client) suspectService(c planner.Candidate) bool {
+	if cl.rejected == nil {
+		cl.rejected = map[fileKey]bool{}
 	}
-	d.rejected[fileKey{c.Dir, c.Rel}] = true
-	if len(d.rejected) < rejectionsInARow {
+	cl.rejected[fileKey{c.Dir, c.Rel}] = true
+	if len(cl.rejected) < rejectionsInARow {
 		return false
 	}
-	d.rejected = nil
+	cl.rejected = nil
 	return true
 }
 
 // serviceError is a failure of the model service rather than of a file. Work
-// charges no file for it, and Run pauses summarizing.
-type serviceError struct{ err error }
+// charges no file for it, and Run pauses summarizing with client, the key
+// and model of the client that failed.
+type serviceError struct {
+	err    error
+	client clientKey
+}
 
 func (e *serviceError) Error() string { return e.err.Error() }
 func (e *serviceError) Unwrap() error { return e.err }

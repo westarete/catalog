@@ -207,16 +207,38 @@ func TestSnapshotShowsPause(t *testing.T) {
 
 	step(t, d, at)
 
-	s := d.Snapshot()
-	if !strings.Contains(s.PauseReason, "529") || !s.PausedUntil.Equal(at.Add(time.Minute)) {
-		t.Errorf("paused until %v for %q, want %v and the 529 error", s.PausedUntil, s.PauseReason, at.Add(time.Minute))
-	}
+	assertPausedUntil(t, d, root, at.Add(time.Minute), "529")
 
 	delete(p.fail, "a")
 	step(t, d, at.Add(time.Minute))
 
-	if s := d.Snapshot(); s.PauseReason != "" || !s.PausedUntil.IsZero() {
-		t.Errorf("after resuming: paused until %v for %q, want no pause", s.PausedUntil, s.PauseReason)
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses after resuming = %+v, want none", s.Pauses)
+	}
+}
+
+// Status has a pause for each watched folder the daemon isn't summarizing:
+// one waiting out a service problem with its key, and one with no key.
+func TestStatusPauseLinePerFolder(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), `one = "key-one"`)
+	step(t, d, start)
+	at := start.Add(quiet)
+
+	step(t, d, at)
+
+	ps := d.Snapshot().Pauses
+	if len(ps) != 2 {
+		t.Fatalf("pauses = %+v, want two", ps)
+	}
+	if ps[0].Folder != a || !ps[0].Until.Equal(at.Add(time.Minute)) || !strings.Contains(ps[0].Reason, "529") {
+		t.Errorf("first pause = %+v, want %s until %v for the 529 error", ps[0], a, at.Add(time.Minute))
+	}
+	if want := (control.Pause{Folder: b, Reason: "no API key loaded from keys.toml"}); ps[1] != want {
+		t.Errorf("second pause = %+v, want %+v", ps[1], want)
 	}
 }
 
@@ -238,8 +260,8 @@ func TestSnapshotClearsPauseWhenItEnds(t *testing.T) {
 
 	step(t, d, at.Add(time.Minute))
 
-	if s := d.Snapshot(); s.PauseReason != "" || !s.PausedUntil.IsZero() {
-		t.Errorf("after the pause: paused until %v for %q, want no pause", s.PausedUntil, s.PauseReason)
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses after the pause ended = %+v, want none", s.Pauses)
 	}
 	writeFile(t, root, "b.md", body("b"))
 	step(t, d, at.Add(2*time.Minute))
@@ -271,7 +293,7 @@ func TestSnapshotClearsPauseOnNewKey(t *testing.T) {
 
 	step(t, d, start.Add(quiet+10*time.Second))
 
-	if len(seen) != 1 || seen[0].PauseReason != "" || !seen[0].PausedUntil.IsZero() {
+	if len(seen) != 1 || len(seen[0].Pauses) != 0 {
 		t.Errorf("snapshots while trying the new key = %+v, want one with no pause", seen)
 	}
 }
@@ -298,8 +320,8 @@ func TestRunWithoutAPIKey(t *testing.T) {
 	if want := d.KeysPath + ": no key under the name global.toml asks for"; len(s.ConfigErrors) != 1 || s.ConfigErrors[0] != want {
 		t.Errorf("config errors = %q, want %q", s.ConfigErrors, want)
 	}
-	if s.PauseReason != "no API key loaded from keys.toml" || !s.PausedUntil.IsZero() {
-		t.Errorf("paused until %v for %q, want stopped with a reason", s.PausedUntil, s.PauseReason)
+	if want := []control.Pause{{Folder: root, Reason: "no API key loaded from keys.toml"}}; !slices.Equal(s.Pauses, want) {
+		t.Errorf("pauses = %+v, want %+v", s.Pauses, want)
 	}
 
 	writeGlobal(t, d, root, "")
@@ -308,8 +330,8 @@ func TestRunWithoutAPIKey(t *testing.T) {
 	if p.calls() != 1 {
 		t.Errorf("calls after adding the key = %d, want 1", p.calls())
 	}
-	if s := d.Snapshot(); len(s.ConfigErrors) != 0 || s.PauseReason != "" {
-		t.Errorf("after adding the key: config errors %q, pause %q", s.ConfigErrors, s.PauseReason)
+	if s := d.Snapshot(); len(s.ConfigErrors) != 0 || len(s.Pauses) != 0 {
+		t.Errorf("after adding the key: config errors %q, pauses %+v", s.ConfigErrors, s.Pauses)
 	}
 }
 
@@ -350,8 +372,9 @@ func TestRunWithoutGlobal(t *testing.T) {
 	if len(s.ConfigErrors) != 1 || !strings.HasPrefix(s.ConfigErrors[0], d.GlobalPath+": ") {
 		t.Errorf("config errors = %q, want global.toml's", s.ConfigErrors)
 	}
-	if len(s.Catalogs) != 0 || s.PauseReason == "" {
-		t.Errorf("catalogs %+v, pause %q; want none and a reason", s.Catalogs, s.PauseReason)
+	// With no watched folder, there's no folder to give a pause line.
+	if len(s.Catalogs) != 0 || len(s.Pauses) != 0 {
+		t.Errorf("catalogs %+v, pauses %+v; want none", s.Catalogs, s.Pauses)
 	}
 
 	writeGlobal(t, d, root, "")
@@ -370,8 +393,8 @@ func TestRunWithKeyAndNoCatalogYet(t *testing.T) {
 
 	step(t, d, start)
 
-	if s := d.Snapshot(); s.PauseReason != "" {
-		t.Errorf("pause reason = %q, want none", s.PauseReason)
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses = %+v, want none", s.Pauses)
 	}
 }
 
@@ -402,11 +425,13 @@ func TestRunPublishesStartAtOnce(t *testing.T) {
 
 	step(t, d, start)
 
-	if !seen.Started.Equal(start) || !seen.LastCrawl.IsZero() || seen.PauseReason != "" {
+	if !seen.Started.Equal(start) || !seen.LastCrawl.IsZero() || len(seen.Pauses) != 0 {
 		t.Errorf("snapshot during the first crawl = %+v, want started at %v, no crawl, and no pause", seen, start)
 	}
-	if s := d.Snapshot(); s.PauseReason == "" {
-		t.Errorf("snapshot after the first crawl = %+v, want the missing key", s)
+	// The crawl found no catalog, so the pause names the watched folder.
+	want := []control.Pause{{Folder: root, Reason: "no API key loaded from keys.toml"}}
+	if s := d.Snapshot(); !slices.Equal(s.Pauses, want) {
+		t.Errorf("pauses after the first crawl = %+v, want %+v", s.Pauses, want)
 	}
 }
 

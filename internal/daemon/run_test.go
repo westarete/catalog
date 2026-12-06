@@ -75,6 +75,7 @@ func TestRunPausesOnServiceProblem(t *testing.T) {
 	if p.calls() != 1 {
 		t.Fatalf("calls = %d, want 1", p.calls())
 	}
+	assertPausedUntil(t, d, root, failedAt.Add(time.Minute), "529")
 
 	writeFile(t, root, "b.md", body("b"))
 	step(t, d, failedAt.Add(30*time.Second))
@@ -101,6 +102,19 @@ func TestRunPausesOnServiceProblem(t *testing.T) {
 	if !eventsOfKind(t, d, journal.KindResume)[0].Time.Equal(failedAt.Add(time.Minute)) {
 		t.Errorf("resume event = %+v", eventsOfKind(t, d, journal.KindResume)[0])
 	}
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses after resuming = %+v, want none", s.Pauses)
+	}
+}
+
+// assertPausedUntil checks that status shows exactly one pause: for the
+// watched folder, until the time, for a reason holding cause.
+func assertPausedUntil(t *testing.T, d *Daemon, folder string, until time.Time, cause string) {
+	t.Helper()
+	ps := d.Snapshot().Pauses
+	if len(ps) != 1 || ps[0].Folder != folder || !ps[0].Until.Equal(until) || !strings.Contains(ps[0].Reason, cause) {
+		t.Errorf("pauses = %+v, want one for %s until %v for %q", ps, folder, until, cause)
+	}
 }
 
 // Each service problem in a row doubles the pause, but only the first one
@@ -121,6 +135,7 @@ func TestRunBacksOffWhileServiceKeepsFailing(t *testing.T) {
 	if p.calls() != 2 {
 		t.Fatalf("calls = %d, want 2", p.calls())
 	}
+	assertPausedUntil(t, d, root, t0.Add(3*time.Minute), "529")
 	delete(p.fail, "a")
 	step(t, d, t0.Add(3*time.Minute))
 	if p.calls() != 3 {
@@ -132,6 +147,7 @@ func TestRunBacksOffWhileServiceKeepsFailing(t *testing.T) {
 	p.fail["c"] = apiError(529)
 	step(t, d, t1)
 	step(t, d, t1.Add(quiet)) // fails: paused for 1 minute, not 4
+	assertPausedUntil(t, d, root, t1.Add(quiet+time.Minute), "529")
 	delete(p.fail, "c")
 	step(t, d, t1.Add(quiet+time.Minute))
 	if p.calls() != 5 {
@@ -712,6 +728,105 @@ func TestRunMovesFolderToNewKey(t *testing.T) {
 	}
 }
 
+// twoKeys is a keys.toml with the keys "one" and "two".
+const twoKeys = "one = \"key-one\"\ntwo = \"key-two\""
+
+// A service problem with one key pauses only the catalogs that use it; the
+// same step goes on summarizing with the other key.
+func TestRunPauseForOneKeyLeavesOthersSummarizing(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), twoKeys)
+	step(t, d, start)
+	failedAt := start.Add(quiet)
+
+	step(t, d, failedAt)
+
+	assertNames(t, requestedNames(k.provider("key-one")), "x")
+	assertNames(t, requestedNames(k.provider("key-two")), "y")
+	if got := entry(t, catalogText(t, b), "y.md"); !strings.Contains(got, summaryOf("y")) {
+		t.Errorf("y.md entry = %q, want its summary", got)
+	}
+	assertPausedUntil(t, d, a, failedAt.Add(time.Minute), "529")
+}
+
+// Each pause and resume event names a watched folder whose catalogs the
+// client serves, so a reader can match them up without the key's name.
+func TestRunPauseAndResumeEventsNameFolders(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), twoKeys)
+	step(t, d, start)
+	failedAt := start.Add(quiet)
+	step(t, d, failedAt)
+	delete(k.provider("key-one").fail, "x")
+
+	step(t, d, failedAt.Add(time.Minute))
+
+	for _, kind := range []string{journal.KindPause, journal.KindResume} {
+		events := eventsOfKind(t, d, kind)
+		if len(events) != 1 || events[0].Dir != a {
+			t.Errorf("%s events = %+v, want one for %s", kind, events, a)
+		}
+	}
+}
+
+// The count of files the model rejected in a row belongs to each client, so
+// rejections under one key don't make another key's service look broken.
+func TestRunRejectionsCountPerClient(t *testing.T) {
+	a, b := twoFolders(t)
+	writeFile(t, a, "w.md", body("w"))
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	for _, name := range []string{"w", "x"} {
+		k.provider("key-one").fail[name] = apiError(400)
+	}
+	k.provider("key-two").fail["y"] = apiError(400)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), twoKeys)
+	step(t, d, start)
+
+	step(t, d, start.Add(quiet))
+
+	if got := kinds(t, d, journal.KindPause, journal.KindFailure); fmt.Sprint(got) != "[failure failure failure]" {
+		t.Errorf("journal = %v, want [failure failure failure]", got)
+	}
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses = %+v, want none", s.Pauses)
+	}
+}
+
+// A pause stays with the client that caused it. A folder moved to another
+// key summarizes at once, while a folder still on the old key waits out the
+// pause.
+func TestRunPauseStaysWithOldKeyWhenFolderMoves(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	useSettings(t, d, watchWithKeys(a, "one", b, "one"), twoKeys)
+	step(t, d, start)
+	failedAt := start.Add(quiet)
+	step(t, d, failedAt)
+	var dirs []string
+	for _, e := range eventsOfKind(t, d, journal.KindPause) {
+		dirs = append(dirs, e.Dir)
+	}
+	if want := []string{a, b}; !slices.Equal(dirs, want) {
+		t.Fatalf("pause events for %v, want %v", dirs, want)
+	}
+
+	writeSettings(t, d.GlobalPath, watchWithKeys(a, "two", b, "one"))
+	step(t, d, failedAt.Add(10*time.Second))
+
+	assertNames(t, requestedNames(k.provider("key-two")), "x")
+	assertNames(t, requestedNames(k.provider("key-one")), "x")
+	assertPausedUntil(t, d, b, failedAt.Add(time.Minute), "529")
+}
+
 // A person may paste a key itself into a watched folder's key. The daemon
 // then finds no key by that name and says so without repeating what was
 // pasted.
@@ -925,8 +1040,10 @@ func TestRunNewKeyEndsPause(t *testing.T) {
 	if p.calls() != 2 {
 		t.Errorf("calls after the new key = %d, want 2", p.calls())
 	}
-	if got := kinds(t, d, journal.KindPause, journal.KindResume); fmt.Sprint(got) != "[pause resume]" {
-		t.Errorf("journal = %v, want [pause resume]", got)
+	// The pause went with the old key's client, and the new client never
+	// paused, so it has nothing to resume.
+	if got := kinds(t, d, journal.KindPause, journal.KindResume); fmt.Sprint(got) != "[pause]" {
+		t.Errorf("journal = %v, want [pause]", got)
 	}
 }
 
@@ -1026,7 +1143,5 @@ func TestRunPausesOnThirdRejectionInARow(t *testing.T) {
 	if got := kinds(t, d, journal.KindPause, journal.KindFailure); fmt.Sprint(got) != "[failure failure pause]" {
 		t.Errorf("journal = %v, want [failure failure pause]", got)
 	}
-	if s := d.Snapshot(); !s.PausedUntil.Equal(start.Add(quiet + time.Minute)) {
-		t.Errorf("paused until %v, want %v", s.PausedUntil, start.Add(quiet+time.Minute))
-	}
+	assertPausedUntil(t, d, root, start.Add(quiet+time.Minute), "rejected in a row")
 }

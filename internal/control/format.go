@@ -28,8 +28,8 @@ func Format(s Snapshot, commandVersion string) string {
 	for _, e := range s.ConfigErrors {
 		fmt.Fprintf(&b, "Config error: %s\n", e)
 	}
-	if s.PauseReason != "" {
-		b.WriteString(pauseLine(s.PausedUntil, s.PauseReason))
+	for _, p := range s.Pauses {
+		b.WriteString(pauseLine(p))
 	}
 	writeCatalogs(&b, s.Catalogs)
 	writeFailing(&b, s.Failing)
@@ -57,13 +57,13 @@ func whenOrNotYet(t time.Time) string {
 	return when(t)
 }
 
-// pauseLine says why summarizing is paused, and until when if it will
-// resume on its own.
-func pauseLine(until time.Time, reason string) string {
-	if until.IsZero() {
-		return "Not summarizing: " + reason + "\n"
+// pauseLine says which watched folder's catalogs the daemon isn't
+// summarizing and why, and until when if it will resume on its own.
+func pauseLine(p Pause) string {
+	if p.Until.IsZero() {
+		return fmt.Sprintf("Not summarizing: %s: %s\n", p.Folder, p.Reason)
 	}
-	return fmt.Sprintf("Summarizing paused until %s: %s\n", when(until), reason)
+	return fmt.Sprintf("Summarizing paused until %s: %s: %s\n", when(p.Until), p.Folder, p.Reason)
 }
 
 func writeCatalogs(b *strings.Builder, catalogs []CatalogStatus) {

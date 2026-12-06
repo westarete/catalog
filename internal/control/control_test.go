@@ -72,8 +72,7 @@ func sample() Snapshot {
 		Started:      started,
 		LastCrawl:    started.Add(41 * time.Minute),
 		ConfigErrors: []string{"/state/global.toml: parse global.toml: bad"},
-		PausedUntil:  started.Add(45 * time.Minute),
-		PauseReason:  "summarize /notes/a.md: 529 Overloaded",
+		Pauses:       []Pause{{Folder: "/notes", Until: started.Add(45 * time.Minute), Reason: "summarize /notes/a.md: 529 Overloaded"}},
 		Catalogs:     []CatalogStatus{{Dir: "/notes", Files: 12, Summarized: 10, Waiting: 2, ToUpdate: 3}},
 		Failing: []FailingFile{
 			{Dir: "/notes", Rel: "b.pdf", Error: "model returned no profile text", RetryAt: started.Add(time.Hour)},
@@ -337,7 +336,7 @@ func TestFormat(t *testing.T) {
 		"Started: 2026-11-15 09:00:00+00:00",
 		"Last crawled: 2026-11-15 09:41:00+00:00",
 		"Config error: /state/global.toml: parse global.toml: bad",
-		"Summarizing paused until 2026-11-15 09:45:00+00:00: summarize /notes/a.md: 529 Overloaded",
+		"Summarizing paused until 2026-11-15 09:45:00+00:00: /notes: summarize /notes/a.md: 529 Overloaded",
 		"",
 		"Catalogs:",
 		"  /notes: 12 files, 10 summarized, 2 waiting, 3 to update",
@@ -361,7 +360,7 @@ func TestFormatBeforeFirstCrawl(t *testing.T) {
 	}{
 		"started":        {Snapshot{Version: "0.7.3", Started: started}, "Daemon version: 0.7.3\nStarted: 2026-11-15 09:00:00+00:00\nLast crawled: not yet\n"},
 		"not yet":        {Snapshot{Version: "0.7.3"}, "Daemon version: 0.7.3\nStarted: not yet\nLast crawled: not yet\n"},
-		"with a problem": {Snapshot{Version: "0.7.3", PauseReason: "x", ConfigErrors: []string{"y"}}, "Daemon version: 0.7.3\nStarted: not yet\nLast crawled: not yet\n"},
+		"with a problem": {Snapshot{Version: "0.7.3", Pauses: []Pause{{Folder: "/s", Reason: "x"}}, ConfigErrors: []string{"y"}}, "Daemon version: 0.7.3\nStarted: not yet\nLast crawled: not yet\n"},
 	}
 	for name, tt := range tests {
 		if got := Format(tt.s, "0.7.3"); got != tt.want {
@@ -387,16 +386,16 @@ func TestFormatNoCatalogs(t *testing.T) {
 func TestFormatFolderProblemAndStop(t *testing.T) {
 	useLocal(t, time.UTC)
 	s := Snapshot{
-		Started:     started,
-		LastCrawl:   started,
-		PauseReason: "no API key",
-		Failing:     []FailingFile{{Dir: "/src/private", Error: "permission denied"}},
+		Started:   started,
+		LastCrawl: started,
+		Pauses:    []Pause{{Folder: "/src", Reason: "no API key"}},
+		Failing:   []FailingFile{{Dir: "/src/private", Error: "permission denied"}},
 	}
 
 	got := Format(s, "0.7.3")
 
 	for _, line := range []string{
-		"Not summarizing: no API key\n",
+		"Not summarizing: /src: no API key\n",
 		"  /src/private: permission denied (retry next crawl)\n",
 	} {
 		if !strings.Contains(got, line) {

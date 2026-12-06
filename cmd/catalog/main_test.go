@@ -406,7 +406,9 @@ func TestStatusOfRunningDaemon(t *testing.T) {
 	if strings.Contains(stdout, "⚠") {
 		t.Errorf("status warns though the daemon runs this version:\n%s", stdout)
 	}
-	for _, want := range []string{"\nDaemon version: 1.2.3\n", "Config error: " + filepath.Join(dir, "global.toml") + ": not found", "Not summarizing:"} {
+	// With no global.toml there's no watched folder, so no pause line; the
+	// config error says what to fix.
+	for _, want := range []string{"\nDaemon version: 1.2.3\n", "Config error: " + filepath.Join(dir, "global.toml") + ": not found"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("status doesn't contain %q:\n%s", want, stdout)
 		}
