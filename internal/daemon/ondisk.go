@@ -84,9 +84,15 @@ func listedName(parent, name string) (string, error) {
 func WatchOnDisk(g settings.Global) (settings.Global, error) {
 	onDisk, twice := firstOnDisk(g)
 	if twice != "" {
-		return settings.Global{}, fmt.Errorf("parse %s: watch lists the folder %s more than once", settings.GlobalFile, twice)
+		return settings.Global{}, duplicateError(twice)
 	}
 	return onDisk, nil
+}
+
+// duplicateError says that watch in global.toml lists folder more than
+// once.
+func duplicateError(folder string) error {
+	return fmt.Errorf("parse %s: watch lists the folder %s more than once", settings.GlobalFile, folder)
 }
 
 // firstOnDisk returns g with each watched folder's path as OnDisk spells

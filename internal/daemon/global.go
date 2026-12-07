@@ -51,11 +51,19 @@ func (d *Daemon) reloadGlobal(now time.Time) error {
 
 // globalFailed journals err, the error from reading global.toml, and goes
 // on with the settings loaded last, spelled on disk again (see
-// lastGoodOnDisk). It drops every key if global.toml or keys.toml is
-// world-accessible.
+// lastGoodOnDisk). If two of their entries are now one folder on disk, the
+// journaled error says that too, unless err already does, since the second
+// entry's settings no longer apply. globalFailed keeps the keys it loaded
+// last, since it doesn't reread keys.toml, but drops every key if
+// global.toml or keys.toml is world-accessible.
 func (d *Daemon) globalFailed(now time.Time, err error) error {
-	d.Global = d.lastGoodOnDisk()
-	errs := []error{d.reportConfig(now, d.GlobalPath, err)}
+	g, twice := d.lastGoodOnDisk()
+	d.Global = g
+	reported := err
+	if twice != "" && err.Error() != duplicateError(twice).Error() {
+		reported = fmt.Errorf("%w; %w", err, duplicateError(twice))
+	}
+	errs := []error{d.reportConfig(now, d.GlobalPath, reported)}
 	keysErr := keysWorldAccessible(d.KeysPath)
 	if keysErr != nil {
 		errs = append(errs, d.reportConfig(now, d.KeysPath, keysErr))
@@ -63,7 +71,7 @@ func (d *Daemon) globalFailed(now time.Time, err error) error {
 	if errors.Is(err, settings.ErrWorldAccessible) || keysErr != nil {
 		d.UseKeys(nil)
 	} else {
-		d.UseKeys(d.keys)
+		d.dropStaleClients()
 	}
 	return errors.Join(errs...)
 }
@@ -73,14 +81,14 @@ func (d *Daemon) globalFailed(now time.Time, err error) error {
 // is on disk now. A folder can change on disk after the settings load, as
 // when a folder that didn't exist becomes a link to another watched folder,
 // so two entries may now be one folder: lastGoodOnDisk keeps the first, so
-// the crawl visits the folder once, with one entry's settings.
-func (d *Daemon) lastGoodOnDisk() settings.Global {
+// the crawl visits the folder once, with one entry's settings, and returns
+// that folder as twice. twice is "" if no two entries are one folder.
+func (d *Daemon) lastGoodOnDisk() (g settings.Global, twice string) {
 	last := d.Global
 	if d.loaded != nil {
 		last = *d.loaded
 	}
-	g, _ := firstOnDisk(last)
-	return g
+	return firstOnDisk(last)
 }
 
 // keysWorldAccessible returns settings.ErrWorldAccessible, with the mode, if
@@ -124,6 +132,13 @@ func (d *Daemon) UseKeys(keys settings.Keys) {
 			d.keys[name] = keys[name]
 		}
 	}
+	d.dropStaleClients()
+}
+
+// dropStaleClients drops each client whose key the daemon no longer keeps
+// or whose key has changed, and each client for a pair of key name and
+// model that no watched folder in Global uses any more.
+func (d *Daemon) dropStaleClients() {
 	inUse := pairsInUse(d.Global)
 	for k, c := range d.clients {
 		if d.keys[k.keyName] != c.apiKey || !inUse[k] {
@@ -163,10 +178,10 @@ func (d *Daemon) missingKeys() error {
 	return errors.New(strings.Join(msgs, "; "))
 }
 
-// noKeyError says that keys.toml has no key called name, and who asks for
-// it: the watched folders that set name as their key, and global.toml if a
-// folder takes name from its top level. It never includes name, since a
-// person may have pasted the key itself there.
+// noKeyError says that keys.toml has no key called name, and where the name
+// comes from: the watched folders whose entries set name as their key, and
+// global.toml if a folder takes name from its top level. It never includes
+// name, since a person may have pasted the key itself there.
 func noKeyError(g settings.Global, name string) error {
 	folders, topLevel := settings.FoldersAsking(g, name)
 	var askers string

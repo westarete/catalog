@@ -107,6 +107,65 @@ func TestCrawlResolvesLastGoodSettingsAgain(t *testing.T) {
 	if got := d.settingsFor(notes).KeyName; got != "bee" {
 		t.Errorf("key name = %q, want the first entry's", got)
 	}
+
+	// Going on with fewer entries doesn't drop the keys the other entries
+	// use: keys.toml isn't read again until global.toml loads, so a key
+	// dropped now would stay missing when the link goes away.
+	writeSettings(t, d.GlobalPath, "model = [[[")
+	if err := os.Remove(b); err != nil {
+		t.Fatal(err)
+	}
+	crawl(t, d, start.Add(2*time.Minute))
+
+	if d.keys[settings.DefaultKeyName] != "key-1" {
+		t.Errorf("default key dropped while global.toml fails")
+	}
+	if got := d.pauses(); len(got) != 0 {
+		t.Errorf("pauses = %+v, want none", got)
+	}
+}
+
+// When global.toml fails for another reason, and two entries in the
+// settings that loaded last have become one folder on disk, the config
+// error says so too, since the second entry's settings no longer apply.
+func TestCrawlReportsDuplicateInLastGoodSettings(t *testing.T) {
+	root := t.TempDir()
+	notes := filepath.Join(root, "notes")
+	makeCatalog(t, notes)
+	b := filepath.Join(root, "b")
+	d, _ := newDaemon(t)
+	useSettings(t, d, fmt.Sprintf("watch = [%q, %q]", notes, b), `default = "key-1"`)
+	crawl(t, d, start)
+	writeSettings(t, d.GlobalPath, "model = [[[")
+	symlink(t, notes, b)
+
+	crawl(t, d, start.Add(time.Minute))
+
+	got := d.ConfigErrors()[d.GlobalPath]
+	want := `parse global.toml: line 1 (last key "model"): not valid TOML; parse global.toml: watch lists the folder ` + notes + " more than once"
+	if got != want {
+		t.Errorf("config error = %q, want %q", got, want)
+	}
+}
+
+// When global.toml fails only because two entries are one folder on disk,
+// the error says so once.
+func TestCrawlReportsDuplicateOnce(t *testing.T) {
+	root := t.TempDir()
+	notes := filepath.Join(root, "notes")
+	makeCatalog(t, notes)
+	b := filepath.Join(root, "b")
+	d, _ := newDaemon(t)
+	useSettings(t, d, fmt.Sprintf("watch = [%q, %q]", notes, b), `default = "key-1"`)
+	crawl(t, d, start)
+	symlink(t, notes, b)
+
+	crawl(t, d, start.Add(time.Minute))
+
+	want := "parse global.toml: watch lists the folder " + notes + " more than once"
+	if got := d.ConfigErrors()[d.GlobalPath]; got != want {
+		t.Errorf("config error = %q, want %q", got, want)
+	}
 }
 
 // While global.toml fails, the daemon spells the settings that loaded last
