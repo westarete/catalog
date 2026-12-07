@@ -96,7 +96,9 @@ Setup loads the agent for the new version. Once the update has taken, `Daemon ve
 
 ### Update from version 0.7
 
-This version matches each watched folder by the folder on disk, as [watch](../reference/configuration.md#watch) describes. If a folder in your `watch` is reached through a symbolic link, or sits on a file system that ignores case and is written in a case other than the folder's own, the daemon records its catalogs again under the folder's path on disk. `catalog status` and the journal then give those catalogs' paths that way. The daemon leaves its records under the old paths in the store unused, and retries any file that was failing there as if it had never failed. It doesn't summarize a file again, because it keeps summaries by content. You don't need to do anything.
+This version matches each watched folder by the folder on disk, as [watch](../reference/configuration.md#watch) describes. If a folder in your `watch` is reached through a symbolic link, or sits on a file system that ignores case and is written in a case other than the folder's own, the daemon records its catalogs again under the folder's path on disk. `catalog status` and the journal then give those catalogs' paths that way. The daemon leaves its records under the old paths in the store unused, and retries any file that was failing there as if it had never failed. It doesn't summarize a file again, because it keeps summaries by content.
+
+Version 0.7 let `watch` list one folder twice, as `~/src` and `~/src/`, as a symbolic link and the folder it points to, or in two cases on a file system that ignores case. This version doesn't load such a `global.toml`: `catalog status` shows `Config error: <path>: parse global.toml: watch lists the folder <folder> more than once` and `Not summarizing: no settings loaded from global.toml`, and the daemon summarizes nothing until you remove one of the entries. Apart from that, you don't need to do anything.
 
 ### Update from version 0.6
 

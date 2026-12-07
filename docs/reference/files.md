@@ -65,11 +65,12 @@ The journal is a text file with one JSON object per line. The daemon only append
 
 A line omits the fields that don't apply. The journal names every file the daemon summarized and every error it met.
 
-The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the model service next answers for that client, the daemon writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A pause ends without a `resume` event only when the daemon drops the client or forgets it:
+The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the model service next answers for that client, the daemon writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A watched folder's pause ends without a `resume` event only in these cases:
 
 - when someone changes the value of the key or removes it from `keys.toml`
 - when `global.toml` or `keys.toml` becomes world-accessible
 - when no watched folder uses that key and model any more
+- when the folder stops using the client while others still do, because its entry now sets another key or model, it left `watch`, or it became one folder on disk with an entry that comes before it, since the `resume` goes only to the folders the client serves when the model answers
 - when the daemon restarts, since it keeps pauses only in memory
 
 Neither event names a key.
