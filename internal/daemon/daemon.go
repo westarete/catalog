@@ -61,7 +61,9 @@ type Daemon struct {
 	loaded *settings.Global
 
 	// keys holds the API keys from keys.toml whose names the watched folders
-	// use, and no others. They stay in memory only: no journal entry, error,
+	// in the last global.toml that loaded use, and no others. While
+	// global.toml fails, that includes a key whose only entry is now a
+	// duplicate on disk. They stay in memory only: no journal entry, error,
 	// or status line holds a key or its name.
 	keys settings.Keys
 	// clients holds a client for each pair of key name and model that a
@@ -131,7 +133,11 @@ func (c *client) paused() bool {
 	return !c.pausedUntil.IsZero()
 }
 
-type problemKey struct{ kind, dir, rel string }
+// problemKey identifies a problem by its kind and its file or folder. part
+// is "" for the problem itself, or names a second problem with the same
+// file that is journaled on its own, such as the duplicate folder that
+// globalFailed adds to another error in global.toml.
+type problemKey struct{ kind, dir, rel, part string }
 
 // problem is the latest error text for a problem, and whether it has been
 // journaled.
@@ -175,12 +181,19 @@ func (d *Daemon) checkKeys() error {
 
 // ConfigErrors returns the config files that failed to load on the last
 // crawl, with the error for each. A catalog's config is named by the catalog's
-// folder, and global.toml by its path.
+// folder, and global.toml by its path. A part's error follows its file's,
+// after "; "; a file has at most one part, and only with an error of its
+// own.
 func (d *Daemon) ConfigErrors() map[string]string {
 	errs := map[string]string{}
 	for k, p := range d.reported {
-		if k.kind == journal.KindConfigError {
+		if k.kind == journal.KindConfigError && k.part == "" {
 			errs[filepath.Join(k.dir, k.rel)] = p.msg
+		}
+	}
+	for k, p := range d.reported {
+		if k.kind == journal.KindConfigError && k.part != "" {
+			errs[filepath.Join(k.dir, k.rel)] += "; " + p.msg
 		}
 	}
 	return errs
@@ -242,7 +255,13 @@ func (d *Daemon) foldersServedBy(k clientKey) []string {
 // time; it keeps the latest text for status. If the journal can't be
 // written, the next report of the problem tries again.
 func (d *Daemon) report(e journal.Event) error {
-	k := problemKey{e.Kind, e.Dir, e.Rel}
+	return d.reportPart(e, "")
+}
+
+// reportPart reports e as the part of its file's problem that part names,
+// journaling it on the same terms as report.
+func (d *Daemon) reportPart(e journal.Event, part string) error {
+	k := problemKey{e.Kind, e.Dir, e.Rel, part}
 	p := problem{msg: e.Error, journaled: d.reported[k].journaled || d.carried[k].journaled}
 	var err error
 	if !p.journaled {
@@ -255,7 +274,7 @@ func (d *Daemon) report(e journal.Event) error {
 
 // resolve forgets a problem, so it is journaled again if it comes back.
 func (d *Daemon) resolve(kind, dir, rel string) {
-	delete(d.reported, problemKey{kind, dir, rel})
+	delete(d.reported, problemKey{kind, dir, rel, ""})
 }
 
 // startCrawl moves the problems reported so far aside, so the crawl reports

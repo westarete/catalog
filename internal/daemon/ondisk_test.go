@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"westarete.com/catalog/internal/journal"
 	"westarete.com/catalog/internal/settings"
 )
 
@@ -145,6 +146,43 @@ func TestCrawlReportsDuplicateInLastGoodSettings(t *testing.T) {
 	want := `parse global.toml: line 1 (last key "model"): not valid TOML; parse global.toml: watch lists the folder ` + notes + " more than once"
 	if got != want {
 		t.Errorf("config error = %q, want %q", got, want)
+	}
+}
+
+// A duplicate that joins an error global.toml already had is journaled the
+// first time it appears, as its own config error, and not again while it
+// persists.
+func TestCrawlJournalsDuplicateAddedToAnotherError(t *testing.T) {
+	root := t.TempDir()
+	notes := filepath.Join(root, "notes")
+	makeCatalog(t, notes)
+	b := filepath.Join(root, "b")
+	d, _ := newDaemon(t)
+	useSettings(t, d, fmt.Sprintf("watch = [%q, %q]", notes, b), `default = "key-1"`)
+	crawl(t, d, start)
+	writeSettings(t, d.GlobalPath, "model = [[[")
+	crawl(t, d, start.Add(time.Minute))
+	symlink(t, notes, b)
+
+	crawl(t, d, start.Add(2*time.Minute))
+	crawl(t, d, start.Add(3*time.Minute))
+
+	var typos, duplicates []string
+	for _, e := range eventsOfKind(t, d, journal.KindConfigError) {
+		switch {
+		case e.Rel != settings.GlobalFile:
+		case strings.Contains(e.Error, "more than once"):
+			duplicates = append(duplicates, e.Error)
+		default:
+			typos = append(typos, e.Error)
+		}
+	}
+	want := "parse global.toml: watch lists the folder " + notes + " more than once"
+	if !slices.Equal(duplicates, []string{want}) {
+		t.Errorf("duplicate events = %q, want one: %q", duplicates, want)
+	}
+	if len(typos) != 1 {
+		t.Errorf("other global.toml events = %q, want one", typos)
 	}
 }
 

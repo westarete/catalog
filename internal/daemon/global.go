@@ -51,19 +51,20 @@ func (d *Daemon) reloadGlobal(now time.Time) error {
 
 // globalFailed journals err, the error from reading global.toml, and goes
 // on with the settings loaded last, spelled on disk again (see
-// lastGoodOnDisk). If two of their entries are now one folder on disk, the
-// journaled error says that too, unless err already does, since the second
-// entry's settings no longer apply. globalFailed keeps the keys it loaded
-// last, since it doesn't reread keys.toml, but drops every key if
-// global.toml or keys.toml is world-accessible.
+// lastGoodOnDisk). If two of their entries are now one folder on disk, it
+// also reports that, unless err already says so, since the second entry's
+// settings no longer apply: as a problem of its own, so the journal records
+// it the first time it appears even if err was journaled before.
+// globalFailed keeps the keys it loaded last, since it doesn't reread
+// keys.toml, but drops every key if global.toml or keys.toml is
+// world-accessible.
 func (d *Daemon) globalFailed(now time.Time, err error) error {
 	g, twice := d.lastGoodOnDisk()
 	d.Global = g
-	reported := err
-	if twice != "" && err.Error() != duplicateError(twice).Error() {
-		reported = fmt.Errorf("%w; %w", err, duplicateError(twice))
+	errs := []error{d.reportConfig(now, d.GlobalPath, err)}
+	if dup := duplicateError(twice); twice != "" && err.Error() != dup.Error() {
+		errs = append(errs, d.reportConfigPart(now, d.GlobalPath, duplicatePart, dup))
 	}
-	errs := []error{d.reportConfig(now, d.GlobalPath, reported)}
 	keysErr := keysWorldAccessible(d.KeysPath)
 	if keysErr != nil {
 		errs = append(errs, d.reportConfig(now, d.KeysPath, keysErr))
@@ -75,6 +76,10 @@ func (d *Daemon) globalFailed(now time.Time, err error) error {
 	}
 	return errors.Join(errs...)
 }
+
+// duplicatePart names the part of global.toml's config error that says two
+// entries in the settings that loaded last are now one folder on disk.
+const duplicatePart = "duplicate"
 
 // lastGoodOnDisk returns the settings from the last global.toml that
 // loaded, or Global before any has, with each watched folder spelled as it
@@ -117,7 +122,7 @@ func (d *Daemon) reloadKeys() (settings.Keys, error) {
 }
 
 // UseKeys keeps the keys in keys whose names the watched folders in Global
-// use, and forgets the rest; call it after Global changes. It drops each
+// use, and forgets the rest; call it after global.toml loads. It drops each
 // client whose key it no longer keeps or whose key has changed, and each
 // client for a pair of key name and model that no watched folder uses any
 // more, so the next catalog that needs one builds it afresh. A dropped
@@ -205,11 +210,17 @@ func noKeyError(g settings.Global, name string) error {
 
 // reportConfig journals err as a config error in the settings file at path.
 func (d *Daemon) reportConfig(now time.Time, path string, err error) error {
-	return d.report(journal.Event{
+	return d.reportConfigPart(now, path, "", err)
+}
+
+// reportConfigPart journals err as the part of the config error in the
+// settings file at path that part names (see reportPart).
+func (d *Daemon) reportConfigPart(now time.Time, path, part string, err error) error {
+	return d.reportPart(journal.Event{
 		Time: now, Kind: journal.KindConfigError,
 		Dir: filepath.Dir(path), Rel: filepath.Base(path),
 		Error: err.Error(),
-	})
+	}, part)
 }
 
 // readSettingsFile reads the settings file at path with read, and says how
