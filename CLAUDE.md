@@ -88,7 +88,7 @@ After editing any `.md` file, run `make markdown`. It formats the whole repo wit
 
 ## Building with Superpowers
 
-Build code with the Superpowers plugin's workflow: brainstorming, a spec in `docs/superpowers/specs/`, a plan in `docs/superpowers/plans/`, then subagent-driven development. Where this file and a Superpowers skill disagree about process, follow the skill. When a plan is finished, file its undone steps and the findings its ledger deferred in issues, then delete the plan in the same branch.
+Build code with the Superpowers plugin's workflow: brainstorming, a spec in `docs/superpowers/specs/`, a plan in `docs/superpowers/plans/`, then subagent-driven development. Where this file and a Superpowers skill disagree about process, follow the skill, with one exception: before you finish a branch, do the plan's undone steps and fix every finding its reviews raised, minor ones included, on the branch, even where the skill says to defer or park them. A deferred finding is unfinished work, and each feature would leave more behind. Open an issue only for work that belongs somewhere else, such as another repository or a separate feature, and tell the developer which and why. Then delete the plan in the same branch.
 
 ## Balance quality, size, and cost
 
