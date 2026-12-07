@@ -136,11 +136,17 @@ func TestOnceStopsWithoutKeyForCatalog(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(folder, ".catalog", "config.toml"), nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.WriteFile(filepath.Join(folder, "a.md"), []byte("a\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 
-			code, _, stderr := runCatalogOut(context.Background(), "daemon", "--once", folder)
+			code, stdout, stderr := runCatalogOut(context.Background(), "daemon", "--once", folder)
 
 			if code == 0 || !strings.Contains(stderr, "no key under the name global.toml asks for") {
 				t.Errorf("code %d, stderr:\n%s", code, stderr)
+			}
+			if !strings.Contains(stdout, ": 1 files, 0 summarized, 1 waiting, 0 to update\n") {
+				t.Errorf("stdout:\n%s\nwant the catalog's one file waiting, none summarized", stdout)
 			}
 			if strings.Contains(stderr, "sk-") {
 				t.Errorf("stderr names a key:\n%s", stderr)
