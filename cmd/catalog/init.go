@@ -5,6 +5,7 @@ import (
 	"io"
 	"path/filepath"
 
+	"westarete.com/catalog/internal/daemon"
 	"westarete.com/catalog/internal/install"
 	"westarete.com/catalog/internal/settings"
 )
@@ -45,13 +46,18 @@ func runInit(args []string, stdout io.Writer) error {
 }
 
 // watchLine says whether folder is, or is inside, a folder that the
-// global.toml at globalPath watches. It says nothing if global.toml doesn't
-// load, since status reports why.
+// global.toml at globalPath watches, comparing the folders as they are on
+// disk, as the daemon does. It says nothing if global.toml doesn't load,
+// since status reports why.
 func watchLine(globalPath, folder string) string {
 	g, err := settings.ReadGlobalFile(globalPath)
+	if err == nil {
+		g, err = daemon.WatchOnDisk(g)
+	}
 	if err != nil {
 		return ""
 	}
+	folder = daemon.OnDisk(folder)
 	for _, watched := range g.Watch {
 		if settings.IsWithin(folder, watched.Path) {
 			return "The daemon watches this folder.\n"

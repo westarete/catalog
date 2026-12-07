@@ -26,11 +26,15 @@ import (
 // goroutine may use a Daemon at a time, except that any goroutine may call
 // Snapshot.
 type Daemon struct {
+	// Global holds the settings from global.toml, with each watched folder
+	// spelled as WatchOnDisk spells it, so that catalogs match the watched
+	// folders that contain them. Crawl replaces it if GlobalPath is set.
 	Global      settings.Global
 	Store       *store.Store
 	JournalPath string
-	// Roots, if set, lists the absolute folders Crawl crawls, and no others.
-	// Each catalog still takes its settings from the folders in Global.Watch.
+	// Roots, if set, lists the absolute folders Crawl crawls, and no others,
+	// each spelled as OnDisk spells it. Each catalog still takes its
+	// settings from the folders in Global.Watch.
 	Roots []string
 	// FS opens a folder for reading, given its absolute path.
 	FS func(dir string) fs.FS

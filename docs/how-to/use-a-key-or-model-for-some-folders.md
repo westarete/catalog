@@ -32,7 +32,7 @@ watch = {
 }
 ```
 
-Every catalog inside `~/src/personal` now uses the key named `personal`. `~/src/acme` sets nothing, so its catalogs keep using the key named `default`, or the one `key` names at the top of the file. List each folder only once: the daemon won't load a `global.toml` that lists a folder twice, even spelled two ways.
+Every catalog inside `~/src/personal` now uses the key named `personal`. `~/src/acme` sets nothing, so its catalogs keep using the key named `default`, or the one `key` names at the top of the file. List each folder only once: the daemon matches watched folders by the folder on disk, so it won't load a `global.toml` that lists one folder twice, even under two spellings, such as a symbolic link and the folder it points to.
 
 A folder's entry takes the same settings as the top of `global.toml`, under the same names:
 

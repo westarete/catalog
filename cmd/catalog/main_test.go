@@ -18,6 +18,22 @@ import (
 	"westarete.com/catalog/internal/settings"
 )
 
+// TestMain makes the tests' temporary folders under the temporary folder's
+// path on disk. The daemon crawls a folder at its path on disk, and on macOS
+// the usual temporary folder, under /var, is a symbolic link into
+// /private/var, so the tests' paths would otherwise differ from the ones
+// --once reports.
+func TestMain(m *testing.M) {
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err == nil {
+		err = os.Setenv("TMPDIR", tmp)
+	}
+	if err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
+
 // stateDir points the state folder at a temp home and returns it. The home
 // is under /tmp because macOS limits a socket's path to 103 bytes, and the
 // socket's path under the default temporary folder would be longer.
@@ -270,6 +286,46 @@ func TestOnceWithRelativeFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(folder, ".catalog", "catalog.md")); err != nil {
 		t.Errorf("catalog.md: %v", err)
+	}
+}
+
+// --once matches its folder with the watched folders on disk, so a folder
+// given through a symbolic link still takes its watched folder's settings:
+// here a key keys.toml lacks, so the run stops before it summarizes.
+func TestOnceThroughSymlinkTakesWatchedFolderSettings(t *testing.T) {
+	dir := stateDir(t)
+	folder := t.TempDir()
+	writeStateFile(t, filepath.Join(folder, ".catalog"), "config.toml", "")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	writeSettings(t, dir, fmt.Sprintf("[watch]\n%q = { key = \"acme\" }\n", folder), testKeys)
+
+	code, _, stderr := runCatalogOut(context.Background(), "daemon", "--once", link)
+
+	want := "no key under the name the watched folder " + folder + " asks for"
+	if code == 0 || !strings.Contains(stderr, want) {
+		t.Errorf("code %d, stderr:\n%s\nwant it to contain %q", code, stderr, want)
+	}
+}
+
+// Two entries in watch that are one folder on disk fail global.toml, so
+// --once stops before it crawls.
+func TestOnceRefusesFolderWatchedTwiceOnDisk(t *testing.T) {
+	dir := stateDir(t)
+	folder := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	writeSettings(t, dir, fmt.Sprintf("watch = [%q, %q]\n", folder, link), testKeys)
+
+	code, _, stderr := runCatalogOut(context.Background(), "daemon", "--once", folder)
+
+	want := "global.toml: parse global.toml: watch lists the folder " + folder + " more than once"
+	if code == 0 || !strings.Contains(stderr, want) {
+		t.Errorf("code %d, stderr:\n%s\nwant it to contain %q", code, stderr, want)
 	}
 }
 
@@ -1211,6 +1267,27 @@ func TestInitWatchLineTableForm(t *testing.T) {
 	writeGlobal(t, dir, fmt.Sprintf("watch = { %q = { key = \"one\" } }", watched))
 
 	_, out, _ := runCatalogOut(context.Background(), "init", inside)
+
+	if !strings.Contains(out, "The daemon watches this folder.\n") {
+		t.Errorf("stdout:\n%s", out)
+	}
+}
+
+// A folder given through a symbolic link into a watched folder is watched.
+func TestInitWatchLineThroughSymlink(t *testing.T) {
+	dir := stateDir(t)
+	watched := t.TempDir()
+	inside := filepath.Join(watched, "docs")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(inside, link); err != nil {
+		t.Fatal(err)
+	}
+	writeGlobal(t, dir, fmt.Sprintf("watch = [%q]", watched))
+
+	_, out, _ := runCatalogOut(context.Background(), "init", link)
 
 	if !strings.Contains(out, "The daemon watches this folder.\n") {
 		t.Errorf("stdout:\n%s", out)

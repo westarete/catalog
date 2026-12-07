@@ -13,7 +13,8 @@ import (
 	"westarete.com/catalog/internal/settings"
 )
 
-// reloadGlobal rereads global.toml from GlobalPath, if it's set, and then
+// reloadGlobal rereads global.toml from GlobalPath, if it's set, spells
+// each watched folder as it is on disk (see WatchOnDisk), and then reads
 // the keys the watched folders use from keys.toml at KeysPath. If either
 // file can't be read or doesn't parse, it journals the error and keeps what
 // it loaded from that file last; while global.toml fails, it doesn't load
@@ -27,6 +28,9 @@ func (d *Daemon) reloadGlobal(now time.Time) error {
 		return nil
 	}
 	g, err := readSettingsFile(d.GlobalPath, settings.ReadGlobalFile)
+	if err == nil {
+		g, err = WatchOnDisk(g)
+	}
 	if err != nil {
 		return d.globalFailed(now, err)
 	}

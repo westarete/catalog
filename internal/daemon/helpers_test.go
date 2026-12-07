@@ -26,6 +26,22 @@ import (
 // start is the time of the first crawl in every test.
 var start = time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
 
+// TestMain makes the tests' temporary folders under the temporary folder's
+// path on disk. The daemon crawls a watched folder at its path on disk, and
+// on macOS the usual temporary folder, under /var, is a symbolic link into
+// /private/var, so the tests' paths would otherwise differ from the
+// daemon's.
+func TestMain(m *testing.M) {
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err == nil {
+		err = os.Setenv("TMPDIR", tmp)
+	}
+	if err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
+
 // fakeProvider answers each request with a summary named after the first
 // "body-<name>" marker in the request text, which is the document's own body,
 // since the profiler puts the document before its neighbors.

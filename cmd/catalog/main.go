@@ -155,11 +155,17 @@ func runOnce(ctx context.Context, folder string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Compare the folder with the watched folders as they are on disk, so a
+	// link or another case still finds the watched folder's settings.
+	if g, err = daemon.WatchOnDisk(g); err != nil {
+		return fmt.Errorf("%s: %w", filepath.Join(stateDir, settings.GlobalFile), err)
+	}
 	abs, err := filepath.Abs(folder)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(g.Watch, func(f settings.Folder) bool { return filepath.Clean(f.Path) == abs }) {
+	abs = daemon.OnDisk(abs)
+	if !slices.ContainsFunc(g.Watch, func(f settings.Folder) bool { return f.Path == abs }) {
 		g.Watch = append(g.Watch, settings.Folder{Path: abs})
 	}
 	d, err := openDaemon(stateDir)

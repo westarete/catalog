@@ -72,7 +72,7 @@ catalog daemon --once <folder>
 
 Crawls `<folder>` as the only watched folder, summarizes every file waiting in the catalogs it finds there, prints the result, and exits. It doesn't wait for a file to stay unchanged first, which the running daemon does. It doesn't answer status requests.
 
-It reads the state folder's `global.toml` for the settings and `keys.toml` for the API keys. It crawls only `<folder>`, made absolute against the current directory, and none of the other folders in `watch`. Each catalog it finds gets the settings the running daemon would give it: those of the watched folders in `global.toml` that contain the catalog, combined as [Configuration](configuration.md#how-settings-combine) describes, or the top level's alone if no watched folder contains it. It doesn't reread either file during the run.
+It reads the state folder's `global.toml` for the settings and `keys.toml` for the API keys. It crawls only `<folder>`, made absolute against the current directory and spelled as it is on disk, and none of the other folders in `watch`. It compares `<folder>` with the watched folders on disk, as [watch](configuration.md#watch) describes, so a symbolic link or another case doesn't change which settings apply, and the report and errors give the folder's path on disk. Each catalog it finds gets the settings the running daemon would give it: those of the watched folders in `global.toml` that contain the catalog, combined as [Configuration](configuration.md#how-settings-combine) describes, or the top level's alone if no watched folder contains it. It doesn't reread either file during the run.
 
 Unlike the running daemon, it stops at once, with code 1, in these cases:
 
