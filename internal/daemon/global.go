@@ -126,11 +126,10 @@ func (d *Daemon) reloadKeys() (settings.Keys, error) {
 // loaded, or with nil to drop every key. It drops each client whose key it
 // no longer keeps or whose key has changed, and each client for a pair of
 // key name and model that no watched folder uses any more, so the next
-// catalog that needs one builds it afresh. A dropped
-// client's pause goes with it, so a fixed key doesn't wait out a backoff of
-// up to 6 hours, and a folder moved to another key doesn't wait out the old
-// key's. The new client starts unpaused, so its first success journals no
-// resume.
+// catalog that needs one builds it afresh. A dropped client's pause goes
+// with it, so a fixed key doesn't wait out a backoff of up to 6 hours, and a
+// folder moved to another key doesn't wait out the old key's. The new client
+// starts unpaused, so its first success journals no resume.
 func (d *Daemon) UseKeys(keys settings.Keys) {
 	d.keys = settings.Keys{}
 	for _, name := range settings.KeysInUse(d.Global) {
