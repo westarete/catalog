@@ -54,6 +54,12 @@ type Daemon struct {
 	// Version is the program's build version, which status reports.
 	Version string
 
+	// loaded holds the settings from the last global.toml that loaded, with
+	// each watched folder as written, or nil if none has loaded since the
+	// daemon started. While global.toml fails, each crawl spells these on
+	// disk again to get Global.
+	loaded *settings.Global
+
 	// keys holds the API keys from keys.toml whose names the watched folders
 	// use, and no others. They stay in memory only: no journal entry, error,
 	// or status line holds a key or its name.

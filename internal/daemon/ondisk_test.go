@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"westarete.com/catalog/internal/settings"
 )
 
 // symlink makes a symbolic link at link that points to target.
@@ -55,6 +58,80 @@ func TestOnDisk(t *testing.T) {
 		if got := OnDisk(path); got != want {
 			t.Errorf("OnDisk(%s) = %s, want %s", path, got, want)
 		}
+	}
+}
+
+// If a folder above path can't be listed, OnDisk can't learn the name each
+// part is listed under, but it still resolves symbolic links, so a watched
+// folder written through a link keeps its key and its patterns.
+func TestOnDiskResolvesLinksWhenAParentCantBeListed(t *testing.T) {
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	notes := filepath.Join(locked, "notes")
+	writeFile(t, notes, "a.md", "")
+	link := filepath.Join(root, "link")
+	symlink(t, notes, link)
+	chmod(t, locked, 0o311)
+
+	if got := OnDisk(link); got != notes {
+		t.Errorf("OnDisk(%s) = %s, want %s", link, got, notes)
+	}
+}
+
+// If a folder that was missing when global.toml last loaded later becomes
+// a link to another watched folder, global.toml fails, and the daemon
+// crawls with the settings that loaded last, resolved on disk again. It
+// crawls the folder once, with the entry that comes first.
+func TestCrawlResolvesLastGoodSettingsAgain(t *testing.T) {
+	root := t.TempDir()
+	notes := filepath.Join(root, "notes")
+	makeCatalog(t, notes)
+	b := filepath.Join(root, "b")
+	d, _ := newDaemon(t)
+	useSettings(t, d, fmt.Sprintf("[watch]\n%q = { key = \"bee\" }\n%q = {}", b, notes), "default = \"key-1\"\nbee = \"key-2\"")
+	crawl(t, d, start)
+	symlink(t, notes, b)
+
+	crawl(t, d, start.Add(time.Minute))
+
+	want := "parse global.toml: watch lists the folder " + notes + " more than once"
+	if got := d.ConfigErrors()[d.GlobalPath]; got != want {
+		t.Errorf("config error = %q, want %q", got, want)
+	}
+	if !slices.Equal(d.crawled, []string{notes}) {
+		t.Errorf("crawled = %v, want [%s]", d.crawled, notes)
+	}
+	if want := []settings.Folder{{Path: notes, Key: "bee"}}; !reflect.DeepEqual(d.Global.Watch, want) {
+		t.Errorf("watch = %+v, want %+v", d.Global.Watch, want)
+	}
+	if got := d.settingsFor(notes).KeyName; got != "bee" {
+		t.Errorf("key name = %q, want the first entry's", got)
+	}
+}
+
+// While global.toml fails, the daemon spells the settings that loaded last
+// on disk again from the folders as written, so a watched folder written
+// through a link follows the link to where it points now.
+func TestCrawlFollowsMovedLinkWhileGlobalFails(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	makeCatalog(t, a)
+	makeCatalog(t, b)
+	link := filepath.Join(root, "link")
+	symlink(t, a, link)
+	d, _ := newDaemon(t)
+	useSettings(t, d, fmt.Sprintf("watch = [%q]", link), `default = "key-1"`)
+	crawl(t, d, start)
+	writeSettings(t, d.GlobalPath, "model = [[[")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, b, link)
+
+	crawl(t, d, start.Add(time.Minute))
+
+	if !slices.Equal(d.crawled, []string{b}) {
+		t.Errorf("crawled = %v, want [%s]", d.crawled, b)
 	}
 }
 

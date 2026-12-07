@@ -15,8 +15,9 @@ import (
 // and ~/Clients/Acme on a file system that ignores case, or a link and the
 // folder it points to, then compare equal as strings, which is how
 // settings matches catalogs with watched folders. A relative path, or one
-// that can't be resolved, such as a folder that doesn't exist yet, comes
-// back as written.
+// whose links can't be resolved, such as a folder that doesn't exist yet,
+// comes back as written. If a folder above path can't be listed, path comes
+// back with its links resolved and each part as written.
 func OnDisk(path string) string {
 	if !filepath.IsAbs(path) {
 		return path
@@ -27,7 +28,7 @@ func OnDisk(path string) string {
 	}
 	listed, err := listedPath(resolved)
 	if err != nil {
-		return path
+		return resolved
 	}
 	return listed
 }
@@ -81,16 +82,31 @@ func listedName(parent, name string) (string, error) {
 // it. It returns an error if two watched folders are one folder on disk,
 // as settings does for two that are one folder as written.
 func WatchOnDisk(g settings.Global) (settings.Global, error) {
-	watch := make([]settings.Folder, len(g.Watch))
+	onDisk, twice := firstOnDisk(g)
+	if twice != "" {
+		return settings.Global{}, fmt.Errorf("parse %s: watch lists the folder %s more than once", settings.GlobalFile, twice)
+	}
+	return onDisk, nil
+}
+
+// firstOnDisk returns g with each watched folder's path as OnDisk spells
+// it, keeping only the first entry for each folder on disk, and the first
+// folder it found more than once, or "" if it found none.
+func firstOnDisk(g settings.Global) (settings.Global, string) {
+	var watch []settings.Folder
+	var twice string
 	seen := make(map[string]bool, len(g.Watch))
-	for i, f := range g.Watch {
+	for _, f := range g.Watch {
 		f.Path = OnDisk(f.Path)
 		if seen[f.Path] {
-			return settings.Global{}, fmt.Errorf("parse %s: watch lists the folder %s more than once", settings.GlobalFile, f.Path)
+			if twice == "" {
+				twice = f.Path
+			}
+			continue
 		}
 		seen[f.Path] = true
-		watch[i] = f
+		watch = append(watch, f)
 	}
 	g.Watch = watch
-	return g, nil
+	return g, twice
 }

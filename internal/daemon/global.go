@@ -22,19 +22,22 @@ import (
 // it drops every key, so the daemon summarizes nothing until the owner
 // fixes the file's mode. If keys.toml has no key by a name in use, the
 // catalogs that need it get no client, and reloadGlobal journals one error
-// for keys.toml that names the watched folders asking for each missing key.
+// for keys.toml that names the watched folders whose entries use each
+// missing key.
 func (d *Daemon) reloadGlobal(now time.Time) error {
 	if d.GlobalPath == "" {
 		return nil
 	}
 	g, err := readSettingsFile(d.GlobalPath, settings.ReadGlobalFile)
+	var onDisk settings.Global
 	if err == nil {
-		g, err = WatchOnDisk(g)
+		onDisk, err = WatchOnDisk(g)
 	}
 	if err != nil {
 		return d.globalFailed(now, err)
 	}
-	d.Global = g
+	d.loaded = &g
+	d.Global = onDisk
 	keys, err := d.reloadKeys()
 	d.UseKeys(keys)
 	if err == nil {
@@ -46,10 +49,12 @@ func (d *Daemon) reloadGlobal(now time.Time) error {
 	return nil
 }
 
-// globalFailed journals err, the error from reading global.toml, and keeps
-// the settings loaded last. It drops every key if global.toml or keys.toml
-// is world-accessible.
+// globalFailed journals err, the error from reading global.toml, and goes
+// on with the settings loaded last, spelled on disk again (see
+// lastGoodOnDisk). It drops every key if global.toml or keys.toml is
+// world-accessible.
 func (d *Daemon) globalFailed(now time.Time, err error) error {
+	d.Global = d.lastGoodOnDisk()
 	errs := []error{d.reportConfig(now, d.GlobalPath, err)}
 	keysErr := keysWorldAccessible(d.KeysPath)
 	if keysErr != nil {
@@ -57,8 +62,25 @@ func (d *Daemon) globalFailed(now time.Time, err error) error {
 	}
 	if errors.Is(err, settings.ErrWorldAccessible) || keysErr != nil {
 		d.UseKeys(nil)
+	} else {
+		d.UseKeys(d.keys)
 	}
 	return errors.Join(errs...)
+}
+
+// lastGoodOnDisk returns the settings from the last global.toml that
+// loaded, or Global before any has, with each watched folder spelled as it
+// is on disk now. A folder can change on disk after the settings load, as
+// when a folder that didn't exist becomes a link to another watched folder,
+// so two entries may now be one folder: lastGoodOnDisk keeps the first, so
+// the crawl visits the folder once, with one entry's settings.
+func (d *Daemon) lastGoodOnDisk() settings.Global {
+	last := d.Global
+	if d.loaded != nil {
+		last = *d.loaded
+	}
+	g, _ := firstOnDisk(last)
+	return g
 }
 
 // keysWorldAccessible returns settings.ErrWorldAccessible, with the mode, if
