@@ -35,7 +35,8 @@ type Snapshot struct {
 // Pause says why the daemon isn't summarizing the catalogs in the watched
 // folder Folder. When it's waiting out a service problem, Until says until
 // when; when it can't summarize until someone fixes a settings file, Until
-// is zero.
+// is zero. An empty Folder means the daemon isn't summarizing anything, as
+// before any global.toml has loaded.
 type Pause struct {
 	Folder string
 	Until  time.Time

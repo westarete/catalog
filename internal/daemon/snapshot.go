@@ -16,6 +16,10 @@ import (
 // folder whose key keys.toml doesn't have.
 const noKeyLoaded = "no API key loaded from keys.toml"
 
+// noSettingsLoaded is why the daemon isn't summarizing anything before any
+// global.toml has loaded.
+const noSettingsLoaded = "no settings loaded from global.toml"
+
 // Snapshot returns the status Run or Once published last, or a zero Snapshot
 // before either starts. Any goroutine may call it.
 func (d *Daemon) Snapshot() control.Snapshot {
@@ -68,12 +72,17 @@ func (d *Daemon) status() (control.Snapshot, error) {
 // its client is paused, sorted by folder. A watched folder's catalogs share
 // its key and model, so each folder gets at most one. If the crawl found no
 // catalog and no key is loaded at all, there's no catalog to give a reason
-// for, so each watched folder gets the missing key's.
+// for, so each watched folder gets the missing key's. Before any
+// global.toml has loaded, there are no watched folders to name, so pauses
+// returns one Pause with no folder that says so.
 func (d *Daemon) pauses() []control.Pause {
 	// Before the first crawl, global.toml hasn't been read, so a missing key
 	// says nothing yet.
 	if d.lastCrawl.IsZero() {
 		return nil
+	}
+	if d.GlobalPath != "" && d.loaded == nil {
+		return []control.Pause{{Reason: noSettingsLoaded}}
 	}
 	if len(d.crawled) == 0 {
 		return d.noKeyAnywhere()
@@ -87,9 +96,12 @@ func (d *Daemon) pauses() []control.Pause {
 			byFolder[r.Owner] = control.Pause{Folder: r.Owner, Until: c.pausedUntil, Reason: c.pauseReason}
 		}
 	}
-	return slices.SortedFunc(maps.Values(byFolder), func(a, b control.Pause) int {
-		return strings.Compare(a.Folder, b.Folder)
-	})
+	return slices.SortedFunc(maps.Values(byFolder), compareFolders)
+}
+
+// compareFolders orders pauses by their watched folder.
+func compareFolders(a, b control.Pause) int {
+	return strings.Compare(a.Folder, b.Folder)
 }
 
 // noKeyAnywhere returns a Pause for each watched folder if no key is loaded
@@ -104,7 +116,7 @@ func (d *Daemon) noKeyAnywhere() []control.Pause {
 			ps = append(ps, control.Pause{Folder: f.Path, Reason: noKeyLoaded})
 		}
 	}
-	slices.SortFunc(ps, func(a, b control.Pause) int { return strings.Compare(a.Folder, b.Folder) })
+	slices.SortFunc(ps, compareFolders)
 	return ps
 }
 

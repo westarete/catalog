@@ -28,3 +28,21 @@ func TestFormatPauseLines(t *testing.T) {
 		t.Errorf("Format =\n%s\nwant the lines\n%s", got, want)
 	}
 }
+
+// A pause with no folder, such as before any global.toml has loaded, gives
+// its reason alone after the line's usual start.
+func TestFormatPauseWithoutFolder(t *testing.T) {
+	useLocal(t, time.UTC)
+	s := Snapshot{
+		Started:   started,
+		LastCrawl: started,
+		Pauses:    []Pause{{Reason: "no settings loaded from global.toml"}},
+	}
+
+	got := Format(s, "0.7.3")
+
+	want := "Last crawled: 2026-11-15 09:00:00+00:00\nNot summarizing: no settings loaded from global.toml\n\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("Format =\n%s\nwant the lines\n%s", got, want)
+	}
+}

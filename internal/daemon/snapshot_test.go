@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -354,7 +355,9 @@ func TestRunStopsWhenKeyRemoved(t *testing.T) {
 }
 
 // A daemon started with no global.toml keeps running, reports the missing
-// file, and starts work once the file appears.
+// file, says it isn't summarizing for want of settings, and starts work
+// once the file appears. A global.toml that breaks later doesn't bring the
+// line back, since the daemon goes on with the settings that loaded last.
 func TestRunWithoutGlobal(t *testing.T) {
 	root := t.TempDir()
 	makeCatalog(t, root)
@@ -372,9 +375,11 @@ func TestRunWithoutGlobal(t *testing.T) {
 	if len(s.ConfigErrors) != 1 || !strings.HasPrefix(s.ConfigErrors[0], d.GlobalPath+": ") {
 		t.Errorf("config errors = %q, want global.toml's", s.ConfigErrors)
 	}
-	// With no watched folder, there's no folder to give a pause line.
-	if len(s.Catalogs) != 0 || len(s.Pauses) != 0 {
-		t.Errorf("catalogs %+v, pauses %+v; want none", s.Catalogs, s.Pauses)
+	if len(s.Catalogs) != 0 {
+		t.Errorf("catalogs %+v, want none", s.Catalogs)
+	}
+	if want := []control.Pause{{Reason: "no settings loaded from global.toml"}}; !slices.Equal(s.Pauses, want) {
+		t.Errorf("pauses = %+v, want %+v", s.Pauses, want)
 	}
 
 	writeGlobal(t, d, root, "")
@@ -383,6 +388,43 @@ func TestRunWithoutGlobal(t *testing.T) {
 
 	if p.calls() != 1 {
 		t.Errorf("calls once global.toml exists = %d, want 1", p.calls())
+	}
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses once global.toml exists = %+v, want none", s.Pauses)
+	}
+
+	writeSettings(t, d.GlobalPath, "model = [[[")
+	step(t, d, start.Add(2*time.Minute))
+
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses once global.toml breaks = %+v, want none", s.Pauses)
+	}
+}
+
+// A daemon with no global path set takes its settings from Global, so it
+// never says no settings loaded.
+func TestRunWithoutGlobalPathHasSettings(t *testing.T) {
+	d, _ := newDaemon(t)
+
+	step(t, d, start)
+
+	if s := d.Snapshot(); len(s.Pauses) != 0 {
+		t.Errorf("pauses = %+v, want none", s.Pauses)
+	}
+}
+
+// A catalog the last crawl didn't record takes the settings it would have
+// with no config.toml, from the watched folders that contain it.
+func TestSettingsForCatalogNotCrawled(t *testing.T) {
+	d, _ := newDaemon(t)
+	d.Global.Watch = []settings.Folder{{Path: "/s/acme", Key: "acme", Model: "m", Exclude: []string{"x/**"}}}
+	dir := "/s/acme/site"
+
+	got := d.settingsFor(dir)
+
+	want := settings.Resolve(d.Global, dir, settings.Catalog{})
+	if !reflect.DeepEqual(got, want) || got.KeyName != "acme" || got.Model != "m" || got.Owner != "/s/acme" {
+		t.Errorf("settings = %+v, want %+v", got, want)
 	}
 }
 

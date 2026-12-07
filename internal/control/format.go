@@ -58,8 +58,12 @@ func whenOrNotYet(t time.Time) string {
 }
 
 // pauseLine says which watched folder's catalogs the daemon isn't
-// summarizing and why, and until when if it will resume on its own.
+// summarizing and why, and until when if it will resume on its own. A pause
+// with no folder applies to everything, so its line gives only the reason.
 func pauseLine(p Pause) string {
+	if p.Folder == "" {
+		return fmt.Sprintf("Not summarizing: %s\n", p.Reason)
+	}
 	if p.Until.IsZero() {
 		return fmt.Sprintf("Not summarizing: %s: %s\n", p.Folder, p.Reason)
 	}
