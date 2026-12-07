@@ -43,10 +43,14 @@ func inlineKey(name string) *regexp.Regexp {
 	return regexp.MustCompile(`[{,]\s*` + keyPattern(name) + `\s*=`)
 }
 
-// tableKey matches name, bare or quoted, at the start of a line or right
-// after a { or a comma, given a table as its value.
-func tableKey(name string) *regexp.Regexp {
-	return regexp.MustCompile(`(?:^|[{,])\s*` + keyPattern(name) + `\s*=\s*\{`)
+// tableKey matches name, bare or quoted, given a table as its value, right
+// after a { or a comma, and also at the start of a line if atStart.
+func tableKey(name string, atStart bool) *regexp.Regexp {
+	before := `[{,]`
+	if atStart {
+		before = `(?:^|[{,])`
+	}
+	return regexp.MustCompile(before + `\s*` + keyPattern(name) + `\s*=\s*\{`)
 }
 
 // keyPattern matches name as a bare, double-quoted, or single-quoted key.
@@ -71,14 +75,21 @@ func keyLine(data []byte, name string) int {
 
 // tableLine returns the number of the first line of data, counting from
 // line from, that gives name a table: a table header whose last part is
-// name, or name = { at the start of the line or in an inline table. It
-// returns 0 if there is none.
+// name, or name = { at the start of the line or in an inline table. Line
+// from defines watch itself, so its own header or key never counts, only a
+// table inside an inline table on it. tableLine returns 0 if there is none.
 func tableLine(data []byte, name string, from int) int {
-	table := tableKey(name)
+	anywhere, inline := tableKey(name, true), tableKey(name, false)
 	lines := strings.Split(string(data), "\n")
 	for i := max(from-1, 0); i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
-		if (strings.HasPrefix(line, "[") && leadingKey(line) == name) || matchesInCode(table, line) {
+		if i == from-1 {
+			if matchesInCode(inline, line) {
+				return i + 1
+			}
+			continue
+		}
+		if (strings.HasPrefix(line, "[") && leadingKey(line) == name) || matchesInCode(anywhere, line) {
 			return i + 1
 		}
 	}

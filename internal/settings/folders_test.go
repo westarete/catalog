@@ -94,6 +94,10 @@ func TestWatchSettingNameAsFolder(t *testing.T) {
 		{"model = \"m\"\n[watch]\n\"/a\" = { model = \"m\" }\nexclude = { }\n", "parse global.toml: line 4: exclude is a setting, not a folder; move it above watch"},
 		{"[watch]\n[watch.include]\n", "parse global.toml: line 2: include is a setting, not a folder; move it above watch"},
 		{"watch = { watch = {} }", "parse global.toml: line 1: watch is a setting, not a folder; move it above watch"},
+		// watch's own line counts only for a table inside it on that line.
+		{"watch = {\n  watch = {},\n}\n", "parse global.toml: line 2: watch is a setting, not a folder; move it above watch"},
+		{"[watch]\n\"/a\" = {}\n[watch.watch]\n", "parse global.toml: line 3: watch is a setting, not a folder; move it above watch"},
+		{"watch = {\n  \"/a\" = {}, watch = {},\n}\n", "parse global.toml: line 2: watch is a setting, not a folder; move it above watch"},
 		// Text inside a quoted value doesn't count.
 		{"[watch]\n\"/a\" = { exclude = [\"x, model = {\"] }\nmodel = {}\n", "parse global.toml: line 3: model is a setting, not a folder; move it above watch"},
 		{"[watch]\n\"/a\" = {}\n[watch.model]\n", "parse global.toml: line 3: model is a setting, not a folder; move it above watch"},
