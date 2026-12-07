@@ -65,7 +65,14 @@ The journal is a text file with one JSON object per line. The daemon only append
 
 A line omits the fields that don't apply. The journal names every file the daemon summarized and every error it met.
 
-The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the model service next answers for that client, the daemon writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A pause ends without a `resume` event when someone changes the value of the key or removes it from `keys.toml`, when `global.toml` or `keys.toml` becomes world-accessible, or when no watched folder uses that key and model any more. Neither event names a key.
+The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the model service next answers for that client, the daemon writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A pause ends without a `resume` event only when the daemon drops the client or forgets it:
+
+- when someone changes the value of the key or removes it from `keys.toml`
+- when `global.toml` or `keys.toml` becomes world-accessible
+- when no watched folder uses that key and model any more
+- when the daemon restarts, since it keeps pauses only in memory
+
+Neither event names a key.
 
 ### control.sock
 
@@ -87,7 +94,7 @@ The daemon reads a key from no other file and no environment variable. `keys.tom
 
 ### What errors leave out
 
-Errors in the journal, the log, and the status name file paths and quote the error text they come with. The daemon never formats an API key into an error itself. No error, status line, or journal entry quotes a key, a key's name from `keys.toml`, or any other value from `keys.toml`, `global.toml`, or a catalog's `config.toml`, because a person may paste a key where it doesn't belong. The one exception is the folders listed in `watch`, which appear as paths: a relative one in its `Config error` line, a folder listed twice in its error, the folders that ask for a missing key in its error, each watched folder in a pause line and in `pause` and `resume` events, and one the daemon can't read in a `Failing` line.
+Errors in the journal, the log, and the status name file paths and quote the error text they come with. The daemon never formats an API key into an error itself. No error, status line, or journal entry quotes a key, a key's name from `keys.toml`, or any other value from `keys.toml`, `global.toml`, or a catalog's `config.toml`, because a person may paste a key where it doesn't belong. The one exception is the folders listed in `watch`, which appear as paths: a relative one in its `Config error` line, a folder listed twice in its error, the folders whose entries set a missing key in its error, each watched folder in a pause line and in `pause` and `resume` events, and one the daemon can't read in a `Failing` line.
 
 When one of those files doesn't parse, the error gives only the line, and the last key the parser read if that is a key the file can hold, for example `parse global.toml: line 2 (last key "model"): not valid TOML`, or `a value has the wrong type` in place of `not valid TOML`. An unknown key is reported by its line, never by its text, for example `parse config.toml: line 3: unknown key; did you mean exclude?`. The journal records each as a `config_error`, and `catalog status` shows it as a `Config error` line.
 

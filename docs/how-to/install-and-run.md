@@ -94,6 +94,10 @@ Then run `catalog status`, and run `catalog setup` if status says any of these:
 
 Setup loads the agent for the new version. Once the update has taken, `Daemon version:` shows the new version with nothing after it.
 
+### Update from version 0.7
+
+This version matches each watched folder by the folder on disk, as [watch](../reference/configuration.md#watch) describes. If a folder in your `watch` is reached through a symbolic link, or sits on a file system that ignores case and is written in a case other than the folder's own, the daemon records its catalogs again under the folder's path on disk. `catalog status` and the journal then give those catalogs' paths that way. The daemon leaves its records under the old paths in the store unused, and retries any file that was failing there as if it had never failed. It doesn't summarize a file again, because it keeps summaries by content. You don't need to do anything.
+
 ### Update from version 0.6
 
 Versions 0.6.0 and 0.6.1 wrote settings this version doesn't load. Until you change each file that uses the old keys, `catalog status` shows a `Config error` line for it and the daemon doesn't use it: with no `global.toml` loaded, it watches nothing, and it skips a catalog whose `config.toml` doesn't load. After `brew upgrade catalog`:

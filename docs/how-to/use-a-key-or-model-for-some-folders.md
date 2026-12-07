@@ -47,7 +47,7 @@ watch = {
   "~/src/personal" = { key = "personal" },
   "~/notes" = {
     key = "personal",
-    exclude = ["**/drafts/**"],
+    exclude = ["journal/private/**"],
   },
 }
 ```
@@ -83,7 +83,7 @@ Keys: /Users/alex/Library/Application Support/com.westarete.catalog/keys.toml (k
 
 `(valid)` means the daemon loaded `global.toml`. If it shows `can't be read` instead, the error says what to fix, such as the line of a misspelled setting in a folder's entry, or a folder listed twice.
 
-`(key set)` means `keys.toml` has every key your watched folders use. If it shows `(no key)`, a `Config error` line for `keys.toml` says where `global.toml` sets a key the file lacks: in the entry of a watched folder, which the line gives, or at the top of the file. A `Not summarizing:` line names each folder whose catalogs wait for that key:
+`(key set)` means `keys.toml` has every key your watched folders use. If it shows `(no key)`, a `Config error` line for `keys.toml` says where the name of a key the file lacks comes from. When it gives a watched folder, that folder's entry sets the name. When it gives `global.toml`, either `key` at the top of the file sets the name, or nothing sets it and the daemon looks for the key named `default`. A `Not summarizing:` line names each folder whose catalogs wait for that key:
 
 ```text
 Config error: /Users/alex/Library/Application Support/com.westarete.catalog/keys.toml: no key under the name the watched folder /Users/alex/src/personal asks for

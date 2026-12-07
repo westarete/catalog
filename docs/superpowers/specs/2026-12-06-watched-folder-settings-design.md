@@ -190,6 +190,7 @@ The `operations:catalog` skill in internal-skills tells an agent that setup is u
 | Watched folders | `global.toml`; status and the journal, as paths in errors and pause lines | The person's account, as today |
 | The files a catalog covers, sent for summaries | The model service, under the account that owns the key the catalog's watched folder chooses | That account at the model service. Today every catalog's files go under one account. |
 | Summaries | The Store in the state folder, mode 0700, shared across catalogs by content and recipe | The person's account, as today |
+| Names in the folders above each watched folder | The memory of the daemon, on every crawl, and of `catalog init` and `catalog daemon --once`, while they run | The person's account. Nothing writes them to a file, the log, or the journal. |
 
 What changes for privacy and security:
 
@@ -199,6 +200,7 @@ What changes for privacy and security:
 - Whoever can change `global.toml` decides which account pays for which folder, as they already decide which files go to the model service. The daemon still refuses the file while it's world-accessible.
 - The daemon keeps only the keys in use. Reading `keys.toml` still passes every key in it through memory for a moment on each reread, as today, but a key a person keeps there for later isn't held after the reread.
 - A setting in the wrong place in the layouts our docs show fails the file instead of applying to the wrong folder. The per-folder header layout, which our docs don't show, still has the end-of-file problem.
+- To spell each watched folder as it is on disk, the daemon lists the folders above it on every crawl, and so do `catalog init` and `catalog daemon --once` when they run. It reads the names each folder lists and, when the name as written isn't among them, the file IDs of the entries (`lstat`) to find the one that matches. It keeps them in memory only and logs none of them; only the watched folder's own path, spelled as on disk, reaches status and the journal, as before. If it can't list one of those folders, it keeps the path with its links resolved and each part as written.
 - No new file, socket, or permission.
 
 ## Quality, size, and cost

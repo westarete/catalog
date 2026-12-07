@@ -39,20 +39,20 @@ Every value must be a string. A value of another type makes the file fail to loa
 
 ### Without a key
 
-When `keys.toml` lacks a key in use, the daemon still crawls and writes the listing of every catalog, but it summarizes nothing in the catalogs that need that key, and goes on summarizing the others. `catalog status` shows `Not summarizing: <folder>: no API key loaded from keys.toml` for each watched folder whose catalogs need it. It also shows one of these `Config error` lines, where `<path>` is the path of `keys.toml`:
+When `keys.toml` lacks a key in use, the daemon still crawls and writes the listing of every catalog, but it summarizes nothing in the catalogs that use that key, and goes on summarizing the others. `catalog status` shows `Not summarizing: <folder>: no API key loaded from keys.toml` for each watched folder whose catalogs use it. It also shows one of these `Config error` lines, where `<path>` is the path of `keys.toml`:
 
 - `Config error: <path>: not found; run catalog setup` when the file is missing.
 - `Config error: <path>: no key under the name <who> asks for` when the file has no key by a name in use, or an empty one.
 
-In the second message, `<who>` says who asks for the missing key:
+In the second message, `<who>` says where the missing key's name comes from:
 
 - `global.toml`, when the watched folders take the key from the top level of `global.toml`, or from the default.
 - `the watched folder <folder>`, or `the watched folders <folder>, <folder>` with `ask` in place of `asks`, when the folders set `key` themselves.
 - `global.toml and the watched folder <folder>`, with `ask`, when both do.
 
-When several keys are missing, the line gives one message for each, separated by `; `. No message names a missing key, since a person could paste anything into `key`. [`catalog daemon --once`](commands.md#catalog-daemon---once) stops before it summarizes anything if a catalog it finds needs a missing key.
+When several keys are missing, the line gives one message for each, separated by `; `. No message names a missing key, since a person could paste anything into `key`. [`catalog daemon --once`](commands.md#catalog-daemon---once) stops before it summarizes anything if a catalog it finds uses a missing key.
 
-When you change the value of a key, or move a watched folder to another key or model, the daemon starts using the new one for the catalogs that need it, and ends any pause that was waiting out a problem with the old one.
+When you change the value of a key, or move a watched folder to another key or model, the daemon starts using the new one for the catalogs it applies to, and ends any pause that was waiting out a problem with the old one.
 
 ## global.toml
 
@@ -111,11 +111,13 @@ The daemon reads TOML 1.1, which lets an inline table span several lines, hold c
 - A folder's entry can set `key`, `model`, `include`, and `exclude`, with the same types as at the top level. [How settings combine](#how-settings-combine) says how they combine with the other levels. An empty `key` or `model` in an entry means the entry doesn't set it.
 - Any other name in an entry is an [unknown key](#unknown-keys), and the file fails to load.
 - Each folder's value must be a table. Any other value makes the file fail to load with `a value has the wrong type`, and the line.
+- A table under the name of a setting, such as `model = {}` written below a `[watch]` header when it was meant for the top of the file, makes the file fail to load with `parse global.toml: line <n>: model is a setting, not a folder; move it above watch`. The names that count are `key`, `model`, `include`, `exclude`, and `watch`. Without this check, the daemon would read the table as a relative folder called `model`.
 - A `watch` of any other type, such as a single string, makes the file fail to load with `parse global.toml: watch takes a list of folders or a table of folders`.
 - A folder that is `~`, or starts with `~/`, has that part replaced with the home folder. A path starting with `~` and a user name, such as `~other/x`, isn't expanded.
 - A folder must be an absolute path after that. A relative one is skipped, and `catalog status` shows a `Config error` for it: `watch folder must be an absolute path or start with ~/; skipped`. An empty string is skipped without an error.
-- The daemon matches each watched folder by the folder on disk, so for a folder that exists, case and symbolic links don't matter. It follows every symbolic link in the path and spells each part of it as its parent folder lists it, so on a file system that ignores case, it takes `~/Clients/acme` as `~/Clients/Acme` when that's how `~/Clients` lists the folder. It crawls the folder at that path, so `catalog status` and the journal give the paths of its catalogs spelled that way. It matches a folder that doesn't exist yet as written, and looks for it on disk again at each crawl.
-- A folder listed twice makes the file fail to load, even under two spellings of one folder on disk, such as `~/src`, `~/src/`, and `/Users/alex/src`, or a symbolic link and the folder it points to. The error gives the folder as it is on disk: `parse global.toml: watch lists the folder /Users/alex/src more than once`.
+- The daemon matches each watched folder by the folder on disk. For a folder that exists, it follows every symbolic link in the path, so a link and the folder it points to are one watched folder. It also spells each part of the path as its parent folder lists it, so on a file system that ignores case, it takes `~/Clients/acme` as `~/Clients/Acme` when that's how `~/Clients` lists the folder. To do that it lists each folder above the watched folder; if it can't list one, it still follows the links but keeps each part's case as written, so there `~/Clients/acme` and `~/Clients/Acme` are different watched folders. It crawls the folder at the path it found, so `catalog status` and the journal give the paths of its catalogs spelled that way. It matches a folder that doesn't exist yet as written, and looks for it on disk again at each crawl.
+- A folder listed twice makes the file fail to load, even under two spellings of one folder on disk, such as `~/src`, `~/src/`, and `/Users/alex/src`, or a symbolic link and the folder it points to. When the two entries are the same path once `~` is expanded and a trailing `/` removed, the error gives that path; when only the disk shows them to be one folder, it gives the folder as it is on disk. Either way it looks like `parse global.toml: watch lists the folder /Users/alex/src more than once`.
+- Two entries can also become one folder after the file last loaded, as when a folder that didn't exist becomes a symbolic link to another watched folder. The file then fails to load with the error above, and the daemon goes on with the settings that loaded last, as [When a file doesn't load](#when-a-file-doesnt-load) describes. It crawls that folder once, with the settings of the entry that comes first: the earlier one in a list, or the one whose path sorts first in a table.
 - A watched folder can sit inside another. The daemon crawls each catalog once per crawl, however many watched folders contain it.
 
 ### key
@@ -198,7 +200,7 @@ Changing the model a catalog uses also changes what counts as a current summary 
 
 A file that can't be read or doesn't parse doesn't stop the daemon. It records the error in its journal and shows it in `catalog status` as a `Config error` line, and it keeps the last settings that loaded:
 
-- If `global.toml` fails, the daemon keeps the last `global.toml` that loaded, and doesn't load `keys.toml` until `global.toml` loads again. It still checks the mode of `keys.toml` on each crawl, as the world-accessible case below describes. Before one has loaded, it has no settings, so it watches no folder and summarizes nothing.
+- If `global.toml` fails, the daemon keeps the last `global.toml` that loaded, and doesn't load `keys.toml` until `global.toml` loads again. It still matches each watched folder in those settings by the folder on disk again on each crawl, as [watch](#watch) describes, and still checks the mode of `keys.toml`, as the world-accessible case below describes. Before one has loaded, it has no settings, so it watches no folder and summarizes nothing, and `catalog status` shows `Not summarizing: no settings loaded from global.toml`.
 - If `keys.toml` fails, the daemon keeps the keys it loaded last, if any.
 - If `global.toml` or `keys.toml` is world-accessible, the daemon also drops every API key it loaded, and summarizes nothing until you run `chmod o-rwx` on the file. It notices the mode when it rereads the file on its next crawl, as [When edits take effect](#when-edits-take-effect) describes, so it can go on summarizing with the old keys until then. The `Config error` line gives the mode in the form `ls -l` shows, for example `world-accessible (mode -rw-r--r--); to fix it, run chmod o-rwx on it`.
 - If a catalog's `.catalog/config.toml` fails, the daemon keeps that catalog's `include` and `exclude` from the last config that loaded, combined with the current settings in `global.toml`. If none has loaded since the daemon started, it skips the catalog until the file loads. Its `Config error` line names the catalog's folder.
@@ -206,7 +208,7 @@ A file that can't be read or doesn't parse doesn't stop the daemon. It records t
 The errors never quote a key, a key's name from `keys.toml`, or any other value from the three files. The one exception is the folders listed in `watch`, which appear as paths:
 
 - a relative folder in its `Config error` line, and a folder listed twice in its error, as [watch](#watch) describes
-- the watched folders that ask for a missing key, in its error, as [Without a key](#without-a-key) describes
+- the watched folders whose entries set a missing key, in its error, as [Without a key](#without-a-key) describes
 - each watched folder the daemon isn't summarizing, in the pause lines of [`catalog status`](commands.md#status-output)
 - a folder the daemon can't read, in a `Failing` line
 
