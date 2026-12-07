@@ -249,6 +249,26 @@ func TestRunPicksUpNewCatalog(t *testing.T) {
 // has NewProvider record each provider it builds and hand back p. The daemon
 // starts with p already built for root's catalog under key-1, so built
 // lists only the providers a change to the settings calls for.
+// Asking whether a step may summarize builds no client: a client costs a
+// Provider, and only summarizing a file needs one.
+func TestReadyToSummarizeBuildsNoClient(t *testing.T) {
+	root := t.TempDir()
+	makeCatalog(t, root)
+	d, p := newDaemon(t, root)
+	built := 0
+	d.NewProvider = func(string, string) models.Provider {
+		built++
+		return p
+	}
+	crawl(t, d, start)
+
+	ready := d.readyToSummarize(start)
+
+	if !ready || built != 0 || len(d.clients) != 0 {
+		t.Errorf("ready %v, providers built %d, clients %v; want ready and none built", ready, built, d.clients)
+	}
+}
+
 func useGlobal(t *testing.T, d *Daemon, p *fakeProvider, root, extra string) *[]string {
 	t.Helper()
 	dir := t.TempDir()
@@ -502,18 +522,29 @@ func TestRunRebuildsProviderWhenKeyOrModelChanges(t *testing.T) {
 		t.Fatalf("built %v though nothing changed", *built)
 	}
 
+	// Each change is followed by a step with a file to summarize, since the
+	// daemon builds a provider only when it summarizes.
 	writeGlobal(t, d, root, `model = "claude-other"`)
-	step(t, d, start.Add(time.Minute))
-	replaceKey(t, d)
+	writeFile(t, root, "b.md", body("b"))
 	step(t, d, start.Add(quiet))
+	replaceKey(t, d)
+	writeFile(t, root, "c.md", body("c"))
+	step(t, d, start.Add(2*quiet))
 
 	want := "[key-1 claude-other key-2 claude-other]"
 	if fmt.Sprint(*built) != want {
 		t.Errorf("built %v, want %s", *built, want)
 	}
 	summaries := eventsOfKind(t, d, journal.KindSummary)
-	if len(summaries) != 1 || summaries[0].Recipe != string(profiler.Recipe("claude-other")) {
-		t.Errorf("summaries = %+v, want one under the new model's recipe", summaries)
+	if len(summaries) == 0 {
+		t.Error("no summaries")
+	}
+	// A summary written before its neighbors had one marks its recipe
+	// partial after the model's recipe.
+	for _, s := range summaries {
+		if !strings.HasPrefix(s.Recipe, string(profiler.Recipe("claude-other"))) {
+			t.Errorf("summary %+v, want the new model's recipe", s)
+		}
 	}
 }
 

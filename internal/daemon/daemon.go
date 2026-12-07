@@ -45,7 +45,8 @@ type Daemon struct {
 	// from, after global.toml. It must be set if GlobalPath is.
 	KeysPath string
 	// NewProvider builds the Provider for a pair of API key and model the
-	// first time a catalog needs it, and again when the key changes.
+	// first time a catalog needs it, and again when the key changes. It must
+	// be set whenever a key may be loaded: from KeysPath, or by UseKeys.
 	NewProvider func(apiKey, model string) models.Provider
 	// Log receives the errors Run can't journal or act on, such as a failed
 	// Store. If it's nil, Run drops them.

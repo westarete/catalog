@@ -83,10 +83,11 @@ func (d *Daemon) step(ctx context.Context, clock func() time.Time, at time.Time,
 }
 
 // readyToSummarize reports whether a step at at may summarize: at least one
-// crawled catalog has a client that isn't paused. It first ends each pause
-// that has passed, so status stops showing it even if no file is waiting.
-// The client's failures stay, so its backoff keeps growing if the service
-// fails again, and its next success journals the resume.
+// crawled catalog has its key loaded and no paused client. It builds no
+// client; summarizing builds one when a file needs it. It first ends each
+// pause that has passed, so status stops showing it even if no file is
+// waiting. The client's failures stay, so its backoff keeps growing if the
+// service fails again, and its next success journals the resume.
 func (d *Daemon) readyToSummarize(at time.Time) bool {
 	for _, c := range d.clients {
 		if c.paused() && !at.Before(c.pausedUntil) {
@@ -94,8 +95,12 @@ func (d *Daemon) readyToSummarize(at time.Time) bool {
 		}
 	}
 	return slices.ContainsFunc(d.crawled, func(dir string) bool {
-		c := d.clientFor(dir)
-		return c != nil && !c.paused()
+		r := d.settingsFor(dir)
+		if d.keys[r.KeyName] == "" {
+			return false
+		}
+		c := d.clients[clientKeyOf(r)]
+		return c == nil || !c.paused()
 	})
 }
 
