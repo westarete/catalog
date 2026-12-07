@@ -182,3 +182,19 @@ func TestContainingIgnoresRelativeFolder(t *testing.T) {
 		t.Errorf("Containing = %v", got)
 	}
 }
+
+// A relative watched folder is a config error the daemon reports; it takes
+// part in no resolution, key list, or question about who asks for a key.
+func TestRelativeWatchedFolderIsLeftOut(t *testing.T) {
+	g := Global{Watch: []Folder{{Path: "docs", Key: "rel"}, {Path: "/s/acme", Key: "abs"}}}
+
+	if got := Containing(g, "docs/sub"); len(got) != 0 {
+		t.Errorf("Containing a relative path = %v, want none", got)
+	}
+	if got, want := KeysInUse(g), []string{"abs"}; !slices.Equal(got, want) {
+		t.Errorf("KeysInUse = %v, want %v", got, want)
+	}
+	if folders, _ := FoldersAsking(g, "rel"); len(folders) != 0 {
+		t.Errorf("FoldersAsking(rel) = %v, want none", folders)
+	}
+}

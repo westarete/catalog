@@ -1145,3 +1145,68 @@ func TestRunPausesOnThirdRejectionInARow(t *testing.T) {
 	}
 	assertPausedUntil(t, d, root, start.Add(quiet+time.Minute), "rejected in a row")
 }
+
+// Each client doubles its own pause. A second key's first service problem
+// pauses for a minute however many problems the first key has had.
+func TestRunBacksOffPerClient(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	useSettings(t, d, watchWithKeys(a, "one", b, "two"), twoKeys)
+	step(t, d, start)
+	t0 := start.Add(quiet)
+	step(t, d, t0)                  // key one fails: paused for 1 minute
+	step(t, d, t0.Add(time.Minute)) // key one fails again: paused for 2 more
+	writeFile(t, b, "z.md", body("z"))
+	k.provider("key-two").fail["z"] = apiError(529)
+	step(t, d, t0.Add(time.Minute)) // z is first seen
+	t1 := t0.Add(time.Minute + quiet)
+
+	step(t, d, t1) // key one fails a third time, key two fails for the first
+
+	ps := d.Snapshot().Pauses
+	if len(ps) != 2 || ps[0].Folder != a || !ps[0].Until.Equal(t1.Add(4*time.Minute)) || ps[1].Folder != b || !ps[1].Until.Equal(t1.Add(time.Minute)) {
+		t.Errorf("pauses = %+v, want %s until %v and %s until %v", ps, a, t1.Add(4*time.Minute), b, t1.Add(time.Minute))
+	}
+}
+
+// Pauses and the events that report them come in sorted order of folder, not
+// in the order global.toml lists the folders.
+func TestRunReportsFoldersInSortedOrder(t *testing.T) {
+	a, b := twoFolders(t)
+	d, _ := newDaemon(t)
+	k := useKeyedProviders(d)
+	k.provider("key-one").fail["x"] = apiError(529)
+	useSettings(t, d, fmt.Sprintf("key = %q\nwatch = [%q, %q]", "one", b, a), twoKeys)
+	step(t, d, start)
+	step(t, d, start.Add(quiet))
+
+	var dirs []string
+	for _, e := range eventsOfKind(t, d, journal.KindPause) {
+		dirs = append(dirs, e.Dir)
+	}
+	if want := []string{a, b}; !slices.Equal(dirs, want) {
+		t.Errorf("pause events for %v, want %v", dirs, want)
+	}
+	ps := d.Snapshot().Pauses
+	if len(ps) != 2 || ps[0].Folder != a || ps[1].Folder != b {
+		t.Errorf("pauses = %+v, want %s then %s", ps, a, b)
+	}
+}
+
+// With no catalog crawled and no key loaded, status lists the watched
+// folders in sorted order, not in the order global.toml lists them.
+func TestSnapshotPausesWithNoKeyAnywhereAreSorted(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	d, _ := newDaemon(t)
+	useSettings(t, d, fmt.Sprintf("watch = [%q, %q]", b, a), "")
+	d.keys = nil
+	step(t, d, start)
+
+	ps := d.Snapshot().Pauses
+	if len(ps) != 2 || ps[0].Folder != a || ps[1].Folder != b {
+		t.Errorf("pauses = %+v, want %s then %s", ps, a, b)
+	}
+}

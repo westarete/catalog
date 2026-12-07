@@ -86,6 +86,16 @@ func TestWatchEntryUnknownKey(t *testing.T) {
 	parseFails(t, "watch = {\n  \"/a\" = {},\n  \"/b\" = {\n    kye = \"k\",\n  },\n}\n", "line 4: unknown key; did you mean key?")
 }
 
+func TestWatchEntrySuggestsOnlyEntryKeys(t *testing.T) {
+	// "watc" is close to a global key, "model" to a key an entry takes.
+	parseFails(t, `watch = { "/a" = { watc = "k" } }`, "line 1: unknown key")
+	_, err := ParseGlobal([]byte(`watch = { "/a" = { watc = "k" } }`))
+	if err != nil && strings.Contains(err.Error(), "did you mean") {
+		t.Errorf("an entry's unknown key got a global suggestion: %v", err)
+	}
+	parseFails(t, `watch = { "/a" = { modle = "m" } }`, "did you mean model?")
+}
+
 func TestWatchEntryNotATable(t *testing.T) {
 	parseFails(t, "[watch]\n\"/a\" = {}\nexclude = [\"x\"]\n", "a value has the wrong type")
 }
