@@ -71,12 +71,58 @@ watch = {
   },
 }
 `)
-	if len(got) != 3 {
-		t.Fatalf("got %+v, want 3 folders", got)
+	home := homeFolder(t)
+	want := []Folder{
+		{Path: filepath.Join(home, "notes"), Key: "personal", Exclude: []string{"**/drafts/**"}},
+		{Path: filepath.Join(home, "src", "acme")},
+		{Path: filepath.Join(home, "src", "acme", "venture"), Key: "venture"},
 	}
-	for _, f := range got {
-		if strings.HasSuffix(f.Path, "/notes") && (f.Key != "personal" || !reflect.DeepEqual(f.Exclude, []string{"**/drafts/**"})) {
-			t.Errorf("notes = %+v", f)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// A table under a setting's name inside watch, as when a person puts
+// model = {} below a [watch] header, would otherwise read as a relative
+// watched folder called model. The error gives the setting's line.
+func TestWatchSettingNameAsFolder(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"[watch]\n\"/a\" = {}\nmodel = {}\n", "parse global.toml: line 3: model is a setting, not a folder; move it above watch"},
+		{`watch = { "/a" = {}, key = {} }`, "parse global.toml: line 1: key is a setting, not a folder; move it above watch"},
+		// An entry's own model is not the stray one.
+		{"watch = {\n  \"/a\" = {\n    model = \"m\",\n  },\n  model = {},\n}\n", "parse global.toml: line 5: model is a setting, not a folder; move it above watch"},
+		{"model = \"m\"\n[watch]\n\"/a\" = { model = \"m\" }\nexclude = { }\n", "parse global.toml: line 4: exclude is a setting, not a folder; move it above watch"},
+		{"[watch]\n[watch.include]\n", "parse global.toml: line 2: include is a setting, not a folder; move it above watch"},
+		{"watch = { watch = {} }", "parse global.toml: line 1: watch is a setting, not a folder; move it above watch"},
+		// Text inside a quoted value doesn't count.
+		{"[watch]\n\"/a\" = { exclude = [\"x, model = {\"] }\nmodel = {}\n", "parse global.toml: line 3: model is a setting, not a folder; move it above watch"},
+		{"[watch]\n\"/a\" = {}\n[watch.model]\n", "parse global.toml: line 3: model is a setting, not a folder; move it above watch"},
+		// A key spelled with an escape has no line the search can find, so
+		// the error gives none.
+		{"[watch]\n\"\\u006dodel\" = {}\n", "parse global.toml: model is a setting, not a folder; move it above watch"},
+	}
+	for _, c := range cases {
+		_, err := ParseGlobal([]byte(c.in))
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%q: error = %v, want %q", c.in, err, c.want)
+		}
+	}
+}
+
+// Only a setting's name is printed; any other key in watch that isn't a
+// folder's table is still reported without its text.
+func TestWatchNonSettingKeyNotPrinted(t *testing.T) {
+	for _, in := range []string{
+		"[watch]\n\"sk-ant-secret\" = \"x\"\n",
+		"[watch]\n\"/a\" = { \"sk-ant-secret\" = {} }\n",
+	} {
+		_, err := ParseGlobal([]byte(in))
+		if err == nil {
+			t.Errorf("%q: want error", in)
+			continue
+		}
+		if strings.Contains(err.Error(), "sk-ant") || strings.Contains(err.Error(), "is a setting") {
+			t.Errorf("%q: error = %v, want one without the key's text", in, err)
 		}
 	}
 }

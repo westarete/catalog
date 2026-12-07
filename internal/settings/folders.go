@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 
@@ -45,8 +46,8 @@ func knownKeys(path toml.Key) map[string]bool {
 // parseWatch reads the watch value raw as a list of folders or a table of
 // folders. It returns the folders in list order, or sorted by path for a
 // table, skipping empty ones. A list reads exactly as a table whose every
-// value is empty. md must come from decoding the file that holds raw.
-func parseWatch(file string, md toml.MetaData, raw toml.Primitive) ([]Folder, error) {
+// value is empty. md must come from decoding data, the file that holds raw.
+func parseWatch(file string, data []byte, md toml.MetaData, raw toml.Primitive) ([]Folder, error) {
 	var entries []Folder
 	var isTable bool
 	switch md.Type("watch") {
@@ -61,6 +62,9 @@ func parseWatch(file string, md toml.MetaData, raw toml.Primitive) ([]Folder, er
 		}
 	case "Hash":
 		isTable = true
+		if err := settingInWatch(file, data, md); err != nil {
+			return nil, err
+		}
 		var table map[string]folderFile
 		if err := md.PrimitiveDecode(raw, &table); err != nil {
 			return nil, parseError(file, globalKeys, err)
@@ -77,6 +81,26 @@ func parseWatch(file string, md toml.MetaData, raw toml.Primitive) ([]Folder, er
 		slices.SortFunc(folders, func(a, b Folder) int { return cmp.Compare(a.Path, b.Path) })
 	}
 	return folders, err
+}
+
+// settingInWatch returns an error if the watch table holds a table under
+// the name of a setting, as when a person puts model = {} below a [watch]
+// header meaning it for the top of the file. Without the error, it would
+// read as a relative watched folder called model. The error gives the
+// setting's name, which is one the daemon defines, and never other text
+// from the file.
+func settingInWatch(file string, data []byte, md toml.MetaData) error {
+	for _, name := range slices.Sorted(maps.Keys(globalKeys)) {
+		if md.Type("watch", name) != "Hash" {
+			continue
+		}
+		msg := name + " is a setting, not a folder; move it above watch"
+		if line := tableLine(data, name, keyLine(data, "watch")); line > 0 {
+			msg = fmt.Sprintf("line %d: %s", line, msg)
+		}
+		return fmt.Errorf("parse %s: %s", file, msg)
+	}
+	return nil
 }
 
 // cleanFolders expands and cleans each folder's path, drops the empty ones,

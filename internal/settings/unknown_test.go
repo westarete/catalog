@@ -176,6 +176,37 @@ func undecodedKey(t *testing.T, text string) toml.MetaData {
 	return md
 }
 
+// Text inside a quoted string, or after a comment, never counts as a key in
+// an inline table.
+func TestKeyLineSkipsQuotedTextAndComments(t *testing.T) {
+	cases := []struct {
+		in   string
+		want int
+	}{
+		{"x = { exclude = [\"a, kye = b\"] }\nkye = 1", 2},
+		{"x = { exclude = ['a, kye = b'] }\nkye = 1", 2},
+		{"x = { exclude = [\"a\\\", kye = b\"] }\nkye = 1", 2},
+		{"x = {} # , kye = 1\nkye = 1", 2},
+		// A literal string has no escapes, so 'a\' ends at its second quote.
+		{"x = { exclude = ['a\\'], kye = 1 }", 1},
+		// An escaped backslash doesn't escape the quote after it.
+		{"x = { a = \"\\\\\", kye = 1 }", 1},
+		{"x = { \"kye\" = 1 }", 1},
+		// A match inside a string doesn't hide a real key later on its line.
+		{"x = { exclude = [\"a, kye = b\"], kye = 1 }", 1},
+	}
+	for _, c := range cases {
+		if got := keyLine([]byte(c.in), "kye"); got != c.want {
+			t.Errorf("keyLine(%q) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}
+
+func TestUnknownKeyLineSkipsQuotedValue(t *testing.T) {
+	in := "watch = {\n  \"/a\" = { exclude = [\"x, kye = y\"] },\n  \"/b\" = { kye = \"k\" },\n}\n"
+	parseFails(t, in, "line 3: unknown key; did you mean key?")
+}
+
 func TestUnknownKeySkipsLinesInsideAnArray(t *testing.T) {
 	in := "include = [\n  \"a\",\n  \"colour\",\n]\ncolour = 1\n"
 	_, err := ParseCatalog([]byte(in))

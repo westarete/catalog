@@ -188,8 +188,8 @@ func TestContainingIgnoresRelativeFolder(t *testing.T) {
 func TestRelativeWatchedFolderIsLeftOut(t *testing.T) {
 	g := Global{Watch: []Folder{{Path: "docs", Key: "rel"}, {Path: "/s/acme", Key: "abs"}}}
 
-	if got := Containing(g, "docs/sub"); len(got) != 0 {
-		t.Errorf("Containing a relative path = %v, want none", got)
+	if got := Containing(g, "/s/acme/docs"); len(got) != 1 || got[0].Path != "/s/acme" {
+		t.Errorf("Containing = %v, want only /s/acme", got)
 	}
 	if got, want := KeysInUse(g), []string{"abs"}; !slices.Equal(got, want) {
 		t.Errorf("KeysInUse = %v, want %v", got, want)

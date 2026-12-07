@@ -40,40 +40,120 @@ func unknownKeyError(file string, data []byte, md toml.MetaData, known func(toml
 // before an =, which is how a key sits in an inline table that shares its
 // line with other keys.
 func inlineKey(name string) *regexp.Regexp {
+	return regexp.MustCompile(`[{,]\s*` + keyPattern(name) + `\s*=`)
+}
+
+// tableKey matches name, bare or quoted, at the start of a line or right
+// after a { or a comma, given a table as its value.
+func tableKey(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[{,])\s*` + keyPattern(name) + `\s*=\s*\{`)
+}
+
+// keyPattern matches name as a bare, double-quoted, or single-quoted key.
+func keyPattern(name string) string {
 	n := regexp.QuoteMeta(name)
-	return regexp.MustCompile(`[{,]\s*(?:` + n + `|"` + n + `"|'` + n + `')\s*=`)
+	return `(?:` + n + `|"` + n + `"|'` + n + `')`
 }
 
 // keyLine returns the number of the first line of data that defines a key or
 // table whose last part is name, or 0 if there is none. Comment lines don't
 // count, and a key inside an inline table counts as its line's.
 func keyLine(data []byte, name string) int {
+	inline := inlineKey(name)
 	for i, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		var key string
-		switch {
-		case strings.HasPrefix(line, "#"):
-			continue
-		case strings.HasPrefix(line, "["):
-			key, _, _ = strings.Cut(line, "]")
-			key = strings.TrimLeft(key, "[")
-		default:
-			var found bool
-			key, _, found = strings.Cut(line, "=")
-			if !found {
-				continue
-			}
-			if inlineKey(name).MatchString(line) {
-				return i + 1
-			}
-		}
-		parts := strings.Split(key, ".")
-		last := strings.Trim(strings.TrimSpace(parts[len(parts)-1]), `"'`)
-		if last == name {
+		if leadingKey(line) == name || matchesInCode(inline, line) {
 			return i + 1
 		}
 	}
 	return 0
+}
+
+// tableLine returns the number of the first line of data, counting from
+// line from, that gives name a table: a table header whose last part is
+// name, or name = { at the start of the line or in an inline table. It
+// returns 0 if there is none.
+func tableLine(data []byte, name string, from int) int {
+	table := tableKey(name)
+	lines := strings.Split(string(data), "\n")
+	for i := max(from-1, 0); i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if (strings.HasPrefix(line, "[") && leadingKey(line) == name) || matchesInCode(table, line) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// leadingKey returns the last part of the table a header line opens, or of
+// the key before the first = on any other line, unquoted. It returns "" for
+// a comment line or a line with no =. line must be trimmed.
+func leadingKey(line string) string {
+	var key string
+	switch {
+	case strings.HasPrefix(line, "#"):
+		return ""
+	case strings.HasPrefix(line, "["):
+		key, _, _ = strings.Cut(line, "]")
+		key = strings.TrimLeft(key, "[")
+	default:
+		var found bool
+		key, _, found = strings.Cut(line, "=")
+		if !found {
+			return ""
+		}
+	}
+	parts := strings.Split(key, ".")
+	return strings.Trim(strings.TrimSpace(parts[len(parts)-1]), `"'`)
+}
+
+// matchesInCode reports whether re matches line at a place outside every
+// quoted string and comment.
+func matchesInCode(re *regexp.Regexp, line string) bool {
+	hidden := quotedOrComment(line)
+	for _, loc := range re.FindAllStringIndex(line, -1) {
+		if !hidden[loc[0]] {
+			return true
+		}
+	}
+	return false
+}
+
+// quotedOrComment marks each byte of line that comes after a string's
+// opening quote, up to and including its closing quote, or in a comment. A
+// basic string ("...") ends at the first quote no backslash escapes; a
+// literal string ('...') has no escapes. A string that spans lines isn't
+// followed onto the next line.
+func quotedOrComment(line string) []bool {
+	hidden := make([]bool, len(line))
+	var quote byte
+	escaped := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote == 0 {
+			if c == '#' {
+				for j := i; j < len(line); j++ {
+					hidden[j] = true
+				}
+				return hidden
+			}
+			if c == '"' || c == '\'' {
+				quote = c
+			}
+			continue
+		}
+		hidden[i] = true
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == quote {
+			quote = 0
+			continue
+		}
+		escaped = quote == '"' && c == '\\'
+	}
+	return hidden
 }
 
 // nearestKey returns the key in known closest to name, or "" if none is

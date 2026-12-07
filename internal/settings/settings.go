@@ -176,7 +176,7 @@ func ParseGlobal(data []byte) (Global, error) {
 	if err != nil {
 		return Global{}, parseError(GlobalFile, globalKeys, err)
 	}
-	watch, err := parseWatch(GlobalFile, md, f.Watch)
+	watch, err := parseWatch(GlobalFile, data, md, f.Watch)
 	if err != nil {
 		return Global{}, err
 	}

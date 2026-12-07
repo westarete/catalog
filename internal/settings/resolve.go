@@ -111,13 +111,14 @@ func keyNameFor(g Global, dir string) (name string, fromTopLevel bool) {
 	return name, fromTopLevel
 }
 
-// Containing returns the watched folders in g that contain dir, outermost
-// first. A folder with a relative path contains nothing: the crawl reports
+// Containing returns the watched folders in g that contain dir, an absolute
+// folder, outermost first. A folder with a relative path contains no
+// absolute folder, since IsWithin can't relate the two: the crawl reports
 // it as a config error and finds no catalogs in it.
 func Containing(g Global, dir string) []Folder {
 	var found []Folder
 	for _, f := range g.Watch {
-		if filepath.IsAbs(f.Path) && IsWithin(dir, f.Path) {
+		if IsWithin(dir, f.Path) {
 			found = append(found, f)
 		}
 	}
