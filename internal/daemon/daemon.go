@@ -163,10 +163,11 @@ func (d *Daemon) Once(ctx context.Context, clock func() time.Time) (err error) {
 
 // checkKeys returns noKeyError for the first crawled catalog, in sorted
 // order, whose key keys.toml lacks, and nil if every crawled catalog has one.
+// It builds no client.
 func (d *Daemon) checkKeys() error {
 	for _, dir := range slices.Sorted(slices.Values(d.crawled)) {
-		if d.clientFor(dir) == nil {
-			return noKeyError(d.Global, d.settingsFor(dir).KeyName)
+		if name := d.settingsFor(dir).KeyName; d.keys[name] == "" {
+			return noKeyError(d.Global, name)
 		}
 	}
 	return nil

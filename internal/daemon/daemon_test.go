@@ -908,6 +908,29 @@ func TestOnceStopsOnMissingKeyBeforeSummarizing(t *testing.T) {
 	}
 }
 
+// Checking that every crawled catalog has its key builds no client, even
+// for the catalogs that have one.
+func TestOnceChecksKeysWithoutBuildingClients(t *testing.T) {
+	a, b := twoFolders(t)
+	d, p := newDaemon(t)
+	d.Global.Watch = []settings.Folder{{Path: a}, {Path: b, Key: "missing"}}
+	d.UseKeys(settings.Keys{settings.DefaultKeyName: "key-1"})
+	built := 0
+	d.NewProvider = func(string, string) models.Provider {
+		built++
+		return p
+	}
+
+	err := d.Once(context.Background(), fixedClock(start))
+
+	if err == nil || !strings.Contains(err.Error(), b) {
+		t.Fatalf("Once error = %v, want one naming %s", err, b)
+	}
+	if built != 0 || len(d.clients) != 0 {
+		t.Errorf("providers built %d, clients %v; want none", built, d.clients)
+	}
+}
+
 // Once stops at the first service problem, even when other catalogs use a
 // key that works.
 func TestOnceStopsAtFirstServiceProblem(t *testing.T) {

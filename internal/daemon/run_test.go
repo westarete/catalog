@@ -244,11 +244,6 @@ func TestRunPicksUpNewCatalog(t *testing.T) {
 	entry(t, catalogText(t, proj), "a.md")
 }
 
-// useGlobal makes the daemon reread its settings from a global.toml that
-// watches root and adds extra, and its keys from a keys.toml beside it, and
-// has NewProvider record each provider it builds and hand back p. The daemon
-// starts with p already built for root's catalog under key-1, so built
-// lists only the providers a change to the settings calls for.
 // Asking whether a step may summarize builds no client: a client costs a
 // Provider, and only summarizing a file needs one.
 func TestReadyToSummarizeBuildsNoClient(t *testing.T) {
@@ -269,6 +264,11 @@ func TestReadyToSummarizeBuildsNoClient(t *testing.T) {
 	}
 }
 
+// useGlobal makes the daemon reread its settings from a global.toml that
+// watches root and adds extra, and its keys from a keys.toml beside it, and
+// has NewProvider record each provider it builds and hand back p. The daemon
+// starts with p already built for root's catalog under key-1, so built
+// lists only the providers a change to the settings calls for.
 func useGlobal(t *testing.T, d *Daemon, p *fakeProvider, root, extra string) *[]string {
 	t.Helper()
 	dir := t.TempDir()
