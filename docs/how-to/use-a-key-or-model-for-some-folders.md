@@ -54,7 +54,7 @@ watch = {
 
 ## Make an exception inside a folder
 
-If one folder inside a watched folder belongs to another account, list it too, with its own settings. Its `key` and `model` replace the outer folder's for the catalogs inside it:
+If one folder inside a watched folder belongs to another account, list it too, with its own settings. Its `key` and `model` replace the outer folder's for the catalogs inside it. Add a `venture` key to `keys.toml` first, then list the inner folder:
 
 ```toml
 watch = {
@@ -64,7 +64,7 @@ watch = {
 }
 ```
 
-Add a `venture` key to `keys.toml` first. `include` and `exclude` work differently: the inner folder's lists add to the outer folder's, so a file that `~/src/acme` excludes stays out of the catalogs in `~/src/acme/venture` too. [How settings combine](../reference/configuration.md#how-settings-combine) gives the rules.
+`include` and `exclude` work differently: the inner folder's lists add to the outer folder's, so a file that `~/src/acme` excludes stays out of the catalogs in `~/src/acme/venture` too. [How settings combine](../reference/configuration.md#how-settings-combine) gives the rules.
 
 ## Check that the daemon has every key
 
@@ -81,9 +81,9 @@ Settings: /Users/alex/Library/Application Support/com.westarete.catalog/global.t
 Keys: /Users/alex/Library/Application Support/com.westarete.catalog/keys.toml (key set)
 ```
 
-`(valid)` means the daemon loaded `global.toml`. If it shows `can't be read` instead, the error gives the line to fix, such as a misspelled setting in a folder's entry.
+`(valid)` means the daemon loaded `global.toml`. If it shows `can't be read` instead, the error says what to fix, such as the line of a misspelled setting in a folder's entry, or a folder listed twice.
 
-`(key set)` means `keys.toml` has every key your watched folders use. If it shows `(no key)`, a `Config error` line for `keys.toml` says which watched folder asks for a key the file lacks, and a `Not summarizing:` line names each folder whose catalogs wait for it:
+`(key set)` means `keys.toml` has every key your watched folders use. If it shows `(no key)`, a `Config error` line for `keys.toml` says where `global.toml` sets a key the file lacks: in the entry of a watched folder, which the line gives, or at the top of the file. A `Not summarizing:` line names each folder whose catalogs wait for that key:
 
 ```text
 Config error: /Users/alex/Library/Application Support/com.westarete.catalog/keys.toml: no key under the name the watched folder /Users/alex/src/personal asks for

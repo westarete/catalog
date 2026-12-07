@@ -141,10 +141,10 @@ func (d *Daemon) catalogStatus(dir string) (control.CatalogStatus, []control.Fai
 	return c, failing, nil
 }
 
-// summaryState reports whether content h in the catalog in dir has a summary for catalog.md to
-// show, and whether the daemon will update it: it does when the summary is
-// partial or under an older recipe. Only a file without a current summary
-// costs a second Store query.
+// summaryState reports whether content h in the catalog in dir has a
+// summary for catalog.md to show, and whether the daemon will update it: it
+// does when the summary is partial or under an older recipe. Only a file
+// without a current summary costs a second Store query.
 func (d *Daemon) summaryState(dir string, h model.Hash) (summarized, toUpdate bool, err error) {
 	_, current, err := d.Store.Summary(h, d.recipeFor(dir))
 	if err != nil || current {

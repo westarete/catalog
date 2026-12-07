@@ -203,22 +203,23 @@ func TestBuiltinsNoLongerExcludeREADME(t *testing.T) {
 }
 
 // A catalog can add what the crawl reads, but it can't undo what the person
-// excluded for every catalog.
+// excluded for every catalog. JSON isn't among the built-in includes, so
+// data.json shows that the catalog's include works.
 func TestCatalogIncludeCannotUndoGlobalExclude(t *testing.T) {
-	g, err := settings.ParseGlobal([]byte(`exclude = ["secrets.txt"]`))
+	g, err := settings.ParseGlobal([]byte(`exclude = ["secret.json"]`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := settings.ParseCatalog([]byte(`include = ["secrets.txt"]`))
+	c, err := settings.ParseCatalog([]byte(`include = ["*.json"]`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := settings.Resolve(g, "/c", c)
-	got, err := trees.Members(fstest.MapFS{"secrets.txt": {}, "notes.txt": {}}, r.Include, r.Exclude, nil)
+	got, err := trees.Members(fstest.MapFS{"secret.json": {}, "data.json": {}, "notes.txt": {}}, r.Include, r.Exclude, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"notes.txt"}; !slices.Equal(got, want) {
+	if want := []string{"data.json", "notes.txt"}; !slices.Equal(got, want) {
 		t.Errorf("Members = %v, want %v", got, want)
 	}
 }
@@ -243,23 +244,27 @@ func TestCrawlFolderExcludeMatchesFromWatchedFolder(t *testing.T) {
 	}
 }
 
+// A catalog's include can't bring back a file its watched folder excludes.
+// JSON isn't among the built-in includes, so data.json shows that the
+// catalog's include works.
 func TestCrawlCatalogIncludeCantUndoFolderExclude(t *testing.T) {
 	root := t.TempDir()
 	cat := filepath.Join(root, "notes")
 	makeCatalog(t, cat)
-	writeFile(t, cat, ".catalog/config.toml", `include = ["secret.md"]`)
-	writeFile(t, cat, "secret.md", body("s"))
-	writeFile(t, cat, "b.md", body("b"))
-	d, _ := newDaemon(t)
-	d.Global.Watch = []settings.Folder{{Path: root, Exclude: []string{"**/secret.md"}}}
+	writeFile(t, cat, ".catalog/config.toml", `include = ["*.json"]`)
+	writeFile(t, cat, "secret.json", body("s"))
+	writeFile(t, cat, "data.json", body("d"))
+	d, p := newDaemon(t)
+	d.Global.Watch = []settings.Folder{{Path: root, Exclude: []string{"**/secret.json"}}}
 
 	once(t, d, start)
 
 	text := catalogText(t, cat)
-	entry(t, text, "b.md")
-	if strings.Contains(text, "secret.md") {
+	entry(t, text, "data.json")
+	if strings.Contains(text, "secret.json") {
 		t.Errorf("catalog lists a file the watched folder excludes:\n%s", text)
 	}
+	assertNames(t, requestedNames(p), "d")
 }
 
 func TestCrawlReturnsStoreError(t *testing.T) {

@@ -64,11 +64,12 @@ type Daemon struct {
 	// crawled lists the catalogs the last crawl recorded, which are the
 	// catalogs Work summarizes files in.
 	crawled []string
-	// catalogs holds the settings the last crawl worked out for each catalog in
-	// crawled.
+	// catalogs holds the settings the last crawl worked out for each catalog
+	// in crawled.
 	catalogs map[string]settings.Resolved
 	// lastGood holds each catalog's own settings from the last config.toml
-	// that parsed. The settings are worked out again from it with the current global.toml.
+	// that parsed. The settings are worked out again from it with the
+	// current global.toml.
 	lastGood map[string]settings.Catalog
 	// changed holds the files that changed after the last crawl recorded
 	// them; Work leaves them for the next crawl.

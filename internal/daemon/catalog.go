@@ -96,7 +96,8 @@ func neighbors(summaries map[string]string) []profiler.Neighbor {
 	return out
 }
 
-// summaries returns the summary of each file in the catalog in dir that has one, keyed by path.
+// summaries returns the summary of each file in the catalog in dir that has
+// one, keyed by path.
 func (d *Daemon) summaries(dir string, files map[string]model.FileState) (map[string]string, error) {
 	out := make(map[string]string, len(files))
 	for rel, f := range files {

@@ -177,10 +177,10 @@ func (d *Daemon) summarize(ctx context.Context, now time.Time, cl *client, c pla
 	path := filepath.Join(c.Dir, c.Rel)
 	if err != nil {
 		if models.Classify(err) == models.ServiceProblem {
-			return false, &serviceError{fmt.Errorf("summarize %s: %w", path, err), cl.key}
+			return false, &serviceError{fmt.Errorf("summarize %s: %w", path, err)}
 		}
 		if cl.suspectService(c) {
-			return false, &serviceError{fmt.Errorf("summarize %s: %d files rejected in a row, as when the account reaches a spend limit: %w", path, rejectionsInARow, err), cl.key}
+			return false, &serviceError{fmt.Errorf("summarize %s: %d files rejected in a row, as when the account reaches a spend limit: %w", path, rejectionsInARow, err)}
 		}
 		return true, d.recordFailure(now, c, err)
 	}
@@ -225,11 +225,10 @@ func (cl *client) suspectService(c planner.Candidate) bool {
 }
 
 // serviceError is a failure of the model service rather than of a file. Work
-// charges no file for it, and Run pauses summarizing with client, the key
-// and model of the client that failed.
+// charges no file for it, and Run pauses summarizing with the client that
+// failed.
 type serviceError struct {
-	err    error
-	client clientKey
+	err error
 }
 
 func (e *serviceError) Error() string { return e.err.Error() }

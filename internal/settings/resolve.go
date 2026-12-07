@@ -51,12 +51,14 @@ func Resolve(g Global, dir string, c Catalog) Resolved {
 	return r
 }
 
-func (r *Resolved) setKeyAndModel(key, model string) {
-	if key != "" {
-		r.KeyName = key
+// setKeyAndModel sets the key name and the model that a level of settings
+// sets, keeping r's for each one the level leaves empty.
+func (r *Resolved) setKeyAndModel(keyName, modelName string) {
+	if keyName != "" {
+		r.KeyName = keyName
 	}
-	if model != "" {
-		r.Model = model
+	if modelName != "" {
+		r.Model = modelName
 	}
 }
 

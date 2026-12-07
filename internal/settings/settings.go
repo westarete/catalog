@@ -32,7 +32,10 @@ type Global struct {
 	// built-in ones. Resolve combines them.
 	Include []string
 	Exclude []string
-	Watch   []Folder
+	// Watch holds the watched folders, each with the settings its entry in
+	// watch gives it, in the order of the list, or sorted by path for the
+	// table form. No two have the same path.
+	Watch []Folder
 }
 
 // Catalog holds the patterns one catalog's .catalog/config.toml lists.
@@ -173,8 +176,13 @@ func ParseGlobal(data []byte) (Global, error) {
 	if err != nil {
 		return Global{}, parseError(GlobalFile, globalKeys, err)
 	}
-	watch, err := parseWatch(GlobalFile, data, md, f.Watch)
+	watch, err := parseWatch(GlobalFile, md, f.Watch)
 	if err != nil {
+		return Global{}, err
+	}
+	// parseWatch decodes the entries of watch, which marks their keys as
+	// read, so only real strays remain.
+	if err := unknownKeyError(GlobalFile, data, md, knownKeys); err != nil {
 		return Global{}, err
 	}
 	g := Global{Key: f.Key, Model: defaultModel, Include: f.Include, Exclude: f.Exclude}

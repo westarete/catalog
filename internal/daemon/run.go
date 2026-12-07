@@ -113,7 +113,7 @@ func (d *Daemon) summarizeNext(ctx context.Context, now, at time.Time) bool {
 		if ctx.Err() != nil {
 			return false
 		}
-		d.pause(now, at, service)
+		d.pause(now, at, cl, service)
 		return true
 	case err != nil:
 		d.logError(err)
@@ -125,13 +125,11 @@ func (d *Daemon) summarizeNext(ctx context.Context, now, at time.Time) bool {
 	return true
 }
 
-// pause stops summarizing with the client that failed until the backoff for
-// its service problems so far has passed, counting from at, the tick that
-// started the step. It journals only the first problem in a row, at now.
-// The client is still in clients: only a crawl drops one, and none runs
-// between work and pause.
-func (d *Daemon) pause(now, at time.Time, cause *serviceError) {
-	cl := d.clients[cause.client]
+// pause stops summarizing with cl, the client that failed with cause, until
+// the backoff for its service problems so far has passed, counting from at,
+// the tick that started the step. It journals only the first problem in a
+// row, at now.
+func (d *Daemon) pause(now, at time.Time, cl *client, cause error) {
 	cl.failures++
 	cl.pausedUntil = at.Add(planner.Backoff(cl.failures))
 	cl.pauseReason = cause.Error()

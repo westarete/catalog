@@ -65,7 +65,7 @@ The journal is a text file with one JSON object per line. The daemon only append
 
 A line omits the fields that don't apply. The journal names every file the daemon summarized and every error it met.
 
-The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the client's model answers again, it writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A pause ends without a `resume` event when the value of the key changes, or when the watched folders stop using that key and model. Neither event names a key.
+The daemon keeps a client for each pair of key and model that the watched folders use. When the model service fails for a client, the daemon writes one `pause` event for each watched folder whose catalogs use that client, with `dir` set to the folder and `error` set to the problem. It writes no more while the service keeps failing for that client. When the model service next answers for that client, the daemon writes one `resume` event for each watched folder the client serves then, with `dir` set to the folder. A pause ends without a `resume` event when someone changes the value of the key or removes it from `keys.toml`, when `global.toml` or `keys.toml` becomes world-accessible, or when no watched folder uses that key and model any more. Neither event names a key.
 
 ### control.sock
 
@@ -83,7 +83,7 @@ The daemon reads a key from no other file and no environment variable. `keys.tom
 
 ### global.toml
 
-`global.toml` holds the folders to watch, and the model, the name of the key to use, and the `include` and `exclude` lists, both for every catalog and for the catalogs in each watched folder. It holds no secret. If the file is missing, `catalog setup` creates it with mode 0600 whatever the umask; a person can also write it. The daemon only reads it, and won't use it while it is world-accessible, because whoever can change it decides which files go to the model service. `catalog setup` never changes a `global.toml` that exists. [Configuration](configuration.md#globaltoml) lists its keys.
+`global.toml` holds the folders to watch, the model, the name of the key to use, and the `include` and `exclude` lists, both for every catalog and for the catalogs in each watched folder. It holds no secret. If the file is missing, `catalog setup` creates it with mode 0600 whatever the umask; a person can also write it. The daemon only reads it, and won't use it while it is world-accessible, because whoever can change it decides which files go to the model service. `catalog setup` never changes a `global.toml` that exists. [Configuration](configuration.md#globaltoml) lists its keys.
 
 ### What errors leave out
 

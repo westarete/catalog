@@ -16,9 +16,9 @@ const maxSuggestDistance = 2
 // unknownKeyError returns an error for the first key in md that the decoder
 // didn't read, or nil if it read them all. known returns the keys the file
 // may define at an unknown key's path. The error gives the key's line and,
-// if a known key is close, that key's name. It never quotes the unknown key, because a person can
-// paste a secret as a bare TOML key, and the error reaches the journal, the
-// log, and catalog status.
+// if a known key is close, that key's name. It never quotes the unknown
+// key, because a person can paste a secret as a bare TOML key, and the
+// error reaches the journal, the log, and catalog status.
 func unknownKeyError(file string, data []byte, md toml.MetaData, known func(toml.Key) map[string]bool) error {
 	undecoded := md.Undecoded()
 	if len(undecoded) == 0 {

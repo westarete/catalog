@@ -59,6 +59,35 @@ func kinds(t *testing.T, d *Daemon, want ...string) []string {
 	return got
 }
 
+// clientDropper fails like a service outage, after dropping every client
+// the daemon holds, as a change to the settings between the request and the
+// pause would.
+type clientDropper struct{ d *Daemon }
+
+func (p clientDropper) Complete(context.Context, models.Request) (models.Response, error) {
+	p.d.clients = nil
+	return models.Response{}, apiError(529)
+}
+
+// The pause goes to the client whose request failed, whatever the daemon's
+// clients hold by then.
+func TestPauseActsOnClientThatFailed(t *testing.T) {
+	root := t.TempDir()
+	makeCatalog(t, root)
+	writeFile(t, root, "a.md", body("a"))
+	d, _ := newDaemon(t, root)
+	setProvider(d, clientDropper{d})
+	crawl(t, d, start)
+	cl := d.clientFor(root)
+
+	failedAt := start.Add(quiet)
+	d.summarizeNext(context.Background(), failedAt, failedAt)
+
+	if !cl.paused() || cl.failures != 1 {
+		t.Errorf("client that failed: paused %v, failures %d; want paused after 1", cl.paused(), cl.failures)
+	}
+}
+
 func TestRunPausesOnServiceProblem(t *testing.T) {
 	root := t.TempDir()
 	makeCatalog(t, root)

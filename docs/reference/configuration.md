@@ -23,7 +23,7 @@ default = "sk-example-not-a-real-key"
 acme = "sk-example-another-made-up-key"
 ```
 
-Each catalog uses the key that `key` names in `global.toml`, at the top level or in the entry of a watched folder that contains the catalog, as [How settings combine](#how-settings-combine) describes, or the one named `default` when no level sets `key`. A key is in use when a watched folder asks for it, by its own `key` or by the one it takes from a level above. The daemon keeps in memory only the keys in use, and a key no watched folder uses can be missing without an error. It reads an API key only from this file, never from `global.toml`, a catalog's config, the `ANTHROPIC_API_KEY` environment variable, or any other environment variable.
+Each catalog uses the key that `key` names in `global.toml`, at the top level or in the entry of a watched folder that contains the catalog, as [How settings combine](#how-settings-combine) describes, or the one named `default` when no level sets `key`. A key is in use when the daemon would summarize the catalogs in a watched folder with it, because the folder's entry sets it as `key` or the folder takes it from a level above. The daemon keeps in memory only the keys in use, and a key no watched folder uses can be missing without an error. It reads an API key only from this file, never from `global.toml`, a catalog's config, the `ANTHROPIC_API_KEY` environment variable, or any other environment variable.
 
 [`catalog setup`](commands.md#catalog-setup) creates the file with mode 0600 whenever it's missing. If the person gave a key, the file holds it under the name `default`; if they skipped it, the file holds only this comment:
 
@@ -52,7 +52,7 @@ In the second message, `<who>` says who asks for the missing key:
 
 When several keys are missing, the line gives one message for each, separated by `; `. No message names a missing key, since a person could paste anything into `key`. [`catalog daemon --once`](commands.md#catalog-daemon---once) stops before it summarizes anything if a catalog it finds needs a missing key.
 
-When the value of a key changes, or a watched folder changes to another key or model, the daemon starts using the new one for the catalogs that need it, and ends any pause that was waiting out a problem with the old one.
+When you change the value of a key, or move a watched folder to another key or model, the daemon starts using the new one for the catalogs that need it, and ends any pause that was waiting out a problem with the old one.
 
 ## global.toml
 
@@ -186,7 +186,7 @@ The error gives the line and never the key's text, since a person may have paste
 parse config.toml: line 3: unknown key; did you mean exclude?
 ```
 
-An API key left in `global.toml` under a name the file doesn't read gives `parse global.toml: line <n>: unknown key`, with a suggestion only if that name is close to one the file reads. An API key pasted as the value of `key` is taken as a name, so the daemon reports that `keys.toml` has no key under the name `global.toml` or a watched folder asks for, without quoting it. A file that has an unknown key is handled like any other file that doesn't load, as [When a file doesn't load](#when-a-file-doesnt-load) describes.
+An API key left in `global.toml` under a name the file doesn't read gives `parse global.toml: line <n>: unknown key`, with a suggestion only if that name is close to one the file reads. An API key pasted as the value of `key` is taken as a name, so the daemon reports that `keys.toml` has no key under the name that `global.toml` or a watched folder's entry sets, without quoting it. A file that has an unknown key is handled like any other file that doesn't load, as [When a file doesn't load](#when-a-file-doesnt-load) describes.
 
 ## When edits take effect
 

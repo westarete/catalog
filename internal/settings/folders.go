@@ -43,12 +43,10 @@ func knownKeys(path toml.Key) map[string]bool {
 }
 
 // parseWatch reads the watch value raw as a list of folders or a table of
-// folders, then rejects the file if any key in it is unknown, including keys
-// outside watch, so ParseGlobal needs no second check. It returns the
-// folders in list order, or sorted by path for a table, skipping empty ones.
-// A list reads exactly as a table whose every value is empty. md must come
-// from decoding the file that holds raw.
-func parseWatch(file string, data []byte, md toml.MetaData, raw toml.Primitive) ([]Folder, error) {
+// folders. It returns the folders in list order, or sorted by path for a
+// table, skipping empty ones. A list reads exactly as a table whose every
+// value is empty. md must come from decoding the file that holds raw.
+func parseWatch(file string, md toml.MetaData, raw toml.Primitive) ([]Folder, error) {
 	var entries []Folder
 	var isTable bool
 	switch md.Type("watch") {
@@ -72,10 +70,6 @@ func parseWatch(file string, data []byte, md toml.MetaData, raw toml.Primitive) 
 		}
 	default:
 		return nil, fmt.Errorf("parse %s: watch takes a list of folders or a table of folders", file)
-	}
-	// Decoding marks the entries as read, so only real strays remain.
-	if err := unknownKeyError(file, data, md, knownKeys); err != nil {
-		return nil, err
 	}
 	folders, err := cleanFolders(file, entries)
 	if isTable {
