@@ -48,9 +48,11 @@ Write to convey an idea, not to walk the reader through alarm and relief. When a
 - Wrong: "A high-risk rating means backup for every invoice. The fixed-price checklist has no such step."
 - Right: "A high-risk rating ordinarily means having to provide evidence for every invoice, so we use the fixed-price option instead, which has no such requirement."
 
-## Back every claim
+## Source what we don't control
 
-Point every claim to a place the reader can check: a policy, an email, a transcript, a document in the repo. Never state how a process or an organization works without a source; say what you don't know instead. Use quotation marks only for words you copied exactly.
+When you state a fact about something outside West Arete, such as a vendor's product, a law, a client's process, or a price or date, link to a source the reader can check, ideally the official one. What we decide, such as our policies and how we work, needs no source: we're the authority, so state it plainly. When you're unsure of a fact, say so in the same sentence rather than guessing or leaving it out.
+
+Prefer sources that last: an official page, a contract, a document in the repo. A meeting transcript or chat thread records how we got somewhere; don't send readers to it, except from a dated document that records that moment. Use quotation marks only for words you copied exactly.
 
 ## Make links clickable and keep emphasis rare
 
