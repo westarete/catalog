@@ -29,7 +29,16 @@
     ]
   },
   "enabledPlugins": {
-    "operations@westarete-internal": true
+    "finance@westarete-internal": true,
+    "leadership@westarete-internal": true,
+    "legal@westarete-internal": true,
+    "operations@westarete-internal": true,
+    "opportunities@westarete-internal": true,
+    "outreach@westarete-internal": true,
+    "people@westarete-internal": true,
+    "product@westarete-internal": true,
+    "solutions@westarete-internal": true,
+    "venture-studio@westarete-internal": true
   },
   "extraKnownMarketplaces": {
     "westarete-internal": {
