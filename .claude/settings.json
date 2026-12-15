@@ -27,26 +27,5 @@
       "Bash(git remote -v)",
       "Bash(git restore --staged *)"
     ]
-  },
-  "enabledPlugins": {
-    "finance@westarete-internal": true,
-    "leadership@westarete-internal": true,
-    "legal@westarete-internal": true,
-    "operations@westarete-internal": true,
-    "opportunities@westarete-internal": true,
-    "outreach@westarete-internal": true,
-    "people@westarete-internal": true,
-    "product@westarete-internal": true,
-    "solutions@westarete-internal": true,
-    "venture-studio@westarete-internal": true
-  },
-  "extraKnownMarketplaces": {
-    "westarete-internal": {
-      "source": {
-        "source": "github",
-        "repo": "westarete/internal-skills"
-      },
-      "autoUpdate": true
-    }
   }
 }

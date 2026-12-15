@@ -6,6 +6,10 @@ This file governs agent behavior in this repository: communication habits, proce
 
 This file is instructions, not documentation. Use [Anthropic's best practices for skills](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) for guidance on how to get good results using file.
 
+## Plugins
+
+Skills here come from all of West Arete's department plugins, listed in the [internal-skills marketplace](https://github.com/westarete/internal-skills#whats-in-this-repository). If one of them isn't available, then before you start on the user's request, tell them to add every department's plugin to their Claude account from the Plugins page in Claude, under "From your organization". Don't read the skill's source in its place.
+
 ## Lessons go in the repo, and they cost context
 
 Never save a lesson to Claude's memory, even when the user asks you to remember something: memory reaches one person on one machine. A rule in this repo costs context too, since every agent reads this file in every conversation. Before proposing a rule, or writing to any `CLAUDE.md`, `AGENTS.md`, or skill, load `operations:agent-behavior`, which decides whether it's worth that cost and where it belongs, often nowhere.
@@ -60,10 +64,6 @@ Before planning or starting a bug fix or feature, read the open GitHub issues, s
 ## Config files
 
 When creating config files (`.prettierrc.yaml`, `.markdownlint.yaml`, `.markdownlint-cli2.yaml`, and similar), copy them from the `operations` plugin (the markdown skill's `config/` directory) rather than writing minimal stubs. The comments explain why each setting exists and are part of the convention — don't strip them.
-
-## Skills
-
-Load `operations:markdown` before editing any `.md` file, and `operations:mise` before running `make` or any tool `mise.toml` pins. Both come from the `operations` plugin in the [internal-skills](https://github.com/westarete/internal-skills) marketplace.
 
 ## Running commands
 
